@@ -149,6 +149,7 @@ export const DEFAULT_SETTINGS: NotePagesSettings = {
 };
 
 export const FALLBACK_FEEDBACK_URL = "https://github.com/0xKurian/Obsinotes/issues/new/choose";
+export const DISCUSSIONS_URL = "https://github.com/0xKurian/Obsinotes/discussions";
 export const RELEASES_URL = "https://github.com/0xKurian/Obsinotes/releases";
 
 function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -157,9 +158,6 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
     : fallback;
 }
 
-/**
- * Sanitize persisted plugin settings so corrupt/out-of-range values cannot break UI or rendering.
- */
 export function sanitizeSettings(raw: unknown): NotePagesSettings {
   const input =
     raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Partial<NotePagesSettings>) : {};
@@ -245,28 +243,29 @@ export function sanitizeSettings(raw: unknown): NotePagesSettings {
   return merged;
 }
 
-/**
- * Validate that an external URL uses http(s) before opening in a new window with noopener/noreferrer.
- */
-export function openSafeExternalUrl(rawUrl: string, fallbackUrl = FALLBACK_FEEDBACK_URL): boolean {
-  const candidate = (rawUrl || "").trim() || fallbackUrl;
+function parseAllowedHttpUrl(candidate: string): string | null {
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      window.open(parsed.toString(), "_blank", "noopener,noreferrer");
-      return true;
+      return parsed.toString();
     }
+    return null;
   } catch {
-    // Fall through to fallback
+    return null;
+  }
+}
+
+export function openSafeExternalUrl(rawUrl: string, fallbackUrl = FALLBACK_FEEDBACK_URL): boolean {
+  const candidate = (rawUrl || "").trim() || fallbackUrl;
+  const validPrimary = parseAllowedHttpUrl(candidate);
+  if (validPrimary) {
+    window.open(validPrimary, "_blank", "noopener,noreferrer");
+    return true;
   }
   if (candidate !== fallbackUrl) {
-    try {
-      const parsedFallback = new URL(fallbackUrl);
-      if (parsedFallback.protocol === "https:" || parsedFallback.protocol === "http:") {
-        window.open(parsedFallback.toString(), "_blank", "noopener,noreferrer");
-      }
-    } catch {
-      // Ignore
+    const validFallback = parseAllowedHttpUrl(fallbackUrl);
+    if (validFallback) {
+      window.open(validFallback, "_blank", "noopener,noreferrer");
     }
   }
   return false;

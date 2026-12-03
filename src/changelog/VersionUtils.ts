@@ -14,10 +14,6 @@ export function isValidVersionString(value: unknown): value is string {
   return typeof value === "string" && VERSION_PATTERN.test(value.trim());
 }
 
-/**
- * Parse a semver-like string into numeric segments, ignoring any leading "v"
- * and any prerelease/build suffix (e.g. "-beta.1", "+build").
- */
 export function parseVersionSegments(version: string): number[] {
   const cleaned = version.trim().replace(/^v/i, "").split(/[-+]/)[0] ?? "";
   if (!cleaned) {
@@ -29,10 +25,6 @@ export function parseVersionSegments(version: string): number[] {
   });
 }
 
-/**
- * Compare two semver-like version strings numerically.
- * Returns -1 if a < b, 0 if equal, 1 if a > b.
- */
 export function compareVersions(a: string, b: string): number {
   const segA = parseVersionSegments(a);
   const segB = parseVersionSegments(b);
@@ -46,10 +38,6 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/**
- * Return changelog entries with version in (fromExclusive, toInclusive],
- * sorted in descending version order.
- */
 export function getEntriesBetween(
   entries: readonly ChangelogEntry[],
   fromExclusive: string | null,
@@ -68,10 +56,6 @@ export function getEntriesBetween(
     .sort((a, b) => compareVersions(b.version, a.version));
 }
 
-/**
- * Decide whether to show the Welcome modal, the What's New modal, or nothing
- * when the plugin loads.
- */
 export function evaluateUpdateNotification(params: {
   hadPersistedSettingsData: boolean;
   lastSeenVersion: string | null;
@@ -91,7 +75,6 @@ export function evaluateUpdateNotification(params: {
     return { mode: "none", entries: [], shouldPersistVersion: false };
   }
 
-  // Fresh install: no persisted data.json existed yet.
   if (!hadPersistedSettingsData && lastSeenVersion === null) {
     const currentEntries = changelog.filter(
       (entry) => compareVersions(entry.version, currentVersion) === 0
@@ -103,7 +86,6 @@ export function evaluateUpdateNotification(params: {
     };
   }
 
-  // Existing user upgrading from a version prior to lastSeenVersion tracking.
   if (hadPersistedSettingsData && lastSeenVersion === null) {
     const latestEntry = changelog.filter(
       (entry) => compareVersions(entry.version, currentVersion) === 0
@@ -116,7 +98,6 @@ export function evaluateUpdateNotification(params: {
     };
   }
 
-  // Known previous version.
   if (lastSeenVersion !== null && compareVersions(currentVersion, lastSeenVersion) > 0) {
     const entries = showWhatsNewOnUpdate
       ? getEntriesBetween(changelog, lastSeenVersion, currentVersion)

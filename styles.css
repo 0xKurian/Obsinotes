@@ -3225,7 +3225,6 @@ textarea.notepages-inline-text-editor.notepages-sticky-note {
   }
 }
 
-/* Inline Properties Panel — Obsidian native Properties styling */
 .notepages-properties-panel.metadata-container {
   width: 100%;
   max-width: 595px;
@@ -3560,7 +3559,6 @@ textarea.notepages-inline-text-editor.notepages-sticky-note {
 }
 
 
-/* What's New / Welcome Modal */
 .notepages-whats-new-modal {
   display: flex;
   flex-direction: column;

@@ -5,11 +5,6 @@ export interface ChangelogEntry {
   fixes?: string[];
 }
 
-/**
- * Bundled release notes shown in the "What's new" modal after updates.
- * Keep entries sorted in descending version order (newest first).
- * CI tests verify that the current manifest.json version has an entry here.
- */
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "2.0.17",

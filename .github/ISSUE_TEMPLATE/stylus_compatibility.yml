@@ -1,0 +1,71 @@
+name: Stylus & Tablet Compatibility
+description: Report pen pressure, side-button eraser, palm rejection, or touch gesture issues on tablets/styluses
+title: "[Stylus]: "
+labels: ["stylus", "tablet"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Stylus behavior varies across OS drivers and WebView engines. Your report helps us tune NotePages for every pen and tablet!
+
+  - type: input
+    id: device_model
+    attributes:
+      label: Tablet / Device & Stylus Model
+      placeholder: "e.g. Galaxy Tab S9 + S Pen, iPad Pro M2 + Apple Pencil 2, Surface Pro 9"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Android
+        - iPadOS / iOS
+        - Windows
+        - macOS (Sidecar / Tablet)
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: plugin_version
+    attributes:
+      label: NotePages version
+      placeholder: "e.g. 2.0.17"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stylus_setting
+    attributes:
+      label: Current "Stylus side button" setting
+      description: Found in Settings -> NotePages -> Drawing, stylus and touch
+      options:
+        - Hold to erase
+        - Toggle eraser on press
+        - Disabled
+        - Not sure
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: symptoms
+    attributes:
+      label: Which behaviors did you notice?
+      options:
+        - label: Side button does not switch to eraser
+        - label: Pressure sensitivity is missing or inconsistent
+        - label: Palm rejection triggers accidental strokes or scrolling
+        - label: Two-finger / three-finger tap undo/redo not working
+        - label: High latency or jitter while writing fast
+        - label: Pinch-to-zoom or pan feels unnatural
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional details
+      placeholder: Any extra context, screen recording, or workaround you noticed...
+    validations:
+      required: false

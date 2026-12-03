@@ -305,10 +305,8 @@ export class EraserEngine {
             const inter = this.interpolatePoint(prev, curr, t);
             const midBefore = this.interpolatePoint(prev, curr, Math.max(0, t - 0.01));
             if (isInside(midBefore)) {
-              // Exiting circle: start a new segment from boundary
               currentSegment = [inter];
             } else {
-              // Entering circle: close current segment at boundary
               currentSegment.push(inter);
               if (currentSegment.length > 0) {
                 segments.push(currentSegment);

@@ -5,6 +5,7 @@ import { CHANGELOG } from "../changelog/ChangelogData";
 import { WhatsNewModal } from "../modal/WhatsNewModal";
 import {
   DEFAULT_SETTINGS,
+  DISCUSSIONS_URL,
   FALLBACK_FEEDBACK_URL,
   createDefaultPenPresets,
   openSafeExternalUrl
@@ -326,14 +327,14 @@ export class NotePagesSettingTab extends PluginSettingTab {
           name: "Report an issue",
           desc: "Encountered a bug or unexpected behavior? Submit an issue on GitHub.",
           action: () => {
-            window.open("https://github.com/0xKurian/Obsinotes/issues/new", "_blank", "noopener,noreferrer");
+            openSafeExternalUrl(FALLBACK_FEEDBACK_URL, FALLBACK_FEEDBACK_URL);
           }
         },
         {
           name: "GitHub discussions",
           desc: "Join discussions, ask questions, or see what others are creating.",
           action: () => {
-            window.open("https://github.com/0xKurian/Obsinotes/discussions", "_blank", "noopener,noreferrer");
+            openSafeExternalUrl(DISCUSSIONS_URL, DISCUSSIONS_URL);
           }
         },
         {
@@ -1093,7 +1094,7 @@ export class NotePagesSettingTab extends PluginSettingTab {
         button
           .setButtonText("Report bug")
           .onClick(() => {
-            window.open("https://github.com/0xKurian/Obsinotes/issues/new", "_blank", "noopener,noreferrer");
+            openSafeExternalUrl(FALLBACK_FEEDBACK_URL, FALLBACK_FEEDBACK_URL);
           });
       });
 
@@ -1104,7 +1105,7 @@ export class NotePagesSettingTab extends PluginSettingTab {
         button
           .setButtonText("Visit discussions")
           .onClick(() => {
-            window.open("https://github.com/0xKurian/Obsinotes/discussions", "_blank", "noopener,noreferrer");
+            openSafeExternalUrl(DISCUSSIONS_URL, DISCUSSIONS_URL);
           });
       });
 

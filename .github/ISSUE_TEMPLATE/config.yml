@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Quick 1-Minute Feedback Survey (No GitHub login needed)
+    url: https://docs.google.com/forms/d/e/1FAIpQLSeP3GLlOFJzvoTfJ4lVFXmvIGDNLdk_NyyQ909papxkeJXL9g/viewform
+    about: Share ratings, feature wishes, or quick feedback without creating a GitHub issue.
+  - name: Questions, Workflows & Ideas (GitHub Discussions)
+    url: https://github.com/0xKurian/Obsinotes/discussions
+    about: Ask questions, share templates/workflows, or brainstorm ideas with the community.

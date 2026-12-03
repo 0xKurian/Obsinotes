@@ -31,7 +31,6 @@ export const PLUGIN_OWNED_FRONTMATTER_KEYS = [
 ] as const;
 
 export interface SerializeOptions {
-  /** Raw YAML content (excluding enclosing `---` delimiters) from the existing file. User-defined keys are preserved. */
   existingFrontmatter?: string | null;
 }
 
@@ -628,10 +627,6 @@ export class DocumentSerializer {
     return null;
   }
 
-  /**
-   * Extract the raw YAML frontmatter (excluding the enclosing `---` lines) from a markdown document,
-   * or return `null` if no valid frontmatter block exists at the start of the document.
-   */
   static extractFrontmatter(raw: string): string | null {
     const bounds = this.findFrontmatterBounds(raw);
     if (!bounds) {
@@ -640,23 +635,11 @@ export class DocumentSerializer {
     return raw.slice(bounds.contentStart, bounds.contentEnd);
   }
 
-  /**
-   * Return the character offset immediately after the closing `---` line of the frontmatter,
-   * or `0` if no valid frontmatter block exists at the start of the document.
-   */
   static getFrontmatterEndOffset(raw: string): number {
     const bounds = this.findFrontmatterBounds(raw);
     return bounds ? bounds.blockEnd : 0;
   }
 
-  /**
-   * Resolve the base frontmatter to merge plugin-owned keys into when saving.
-   * - For Markdown files (`.md`), the on-disk frontmatter is the source of truth because
-   *   Obsidian's native Properties sidebar or `fileManager.processFrontMatter` may have
-   *   modified it since the last `setViewData` call.
-   * - For non-Markdown files (`.gnote`), the in-memory `preservedFrontmatter` is authoritative
-   *   because `PropertiesModal` updates it directly before triggering `save()`.
-   */
   static resolveFrontmatterForSave(
     isMarkdown: boolean,
     diskContent: string | null | undefined,
@@ -697,10 +680,6 @@ export class DocumentSerializer {
     return null;
   }
 
-  /**
-   * Merge plugin-owned key/value pairs into an existing raw YAML frontmatter string,
-   * preserving all user-defined keys, comments, ordering, and formatting.
-   */
   static mergeFrontmatter(
     existing: string | null | undefined,
     pluginEntries: ReadonlyArray<readonly [string, string]>
@@ -846,9 +825,6 @@ export class DocumentSerializer {
     return [`${safeKey}: ${formatted}`];
   }
 
-  /**
-   * Parse top-level YAML frontmatter keys/values (used for non-`.md` notebooks such as `.gnote`).
-   */
   static parseFrontmatterProperties(rawFrontmatter: string | null | undefined): Record<string, unknown> {
     const result: Record<string, unknown> = {};
     if (!rawFrontmatter) {
@@ -893,10 +869,6 @@ export class DocumentSerializer {
     return result;
   }
 
-  /**
-   * Mutate user-defined properties inside a raw YAML frontmatter block while preserving
-   * comments, formatting, and untouched keys.
-   */
   static updateFrontmatterProperties(
     existing: string | null | undefined,
     mutator: (fm: Record<string, unknown>) => void
@@ -937,7 +909,6 @@ export class DocumentSerializer {
       })();
 
       if (!Object.prototype.hasOwnProperty.call(working, key)) {
-        // Key was deleted
         handledKeys.add(key);
         i = blockEnd;
         continue;
@@ -945,7 +916,6 @@ export class DocumentSerializer {
 
       const nextSerialized = JSON.stringify(working[key]);
       if (snapshotBefore.get(key) === nextSerialized) {
-        // Unchanged: keep exact original formatting
         for (let k = i; k < blockEnd; k++) {
           outputLines.push(lines[k]);
         }

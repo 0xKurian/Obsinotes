@@ -1,0 +1,43 @@
+name: Feature Request
+description: Suggest a new feature, paper template, or workflow improvement for NotePages
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature Area
+      options:
+        - Inking & Brushes
+        - Paper Templates & Page Layout
+        - PDF Import & Multi-Format Export
+        - Obsidian Integration (Graph View, Wikilinks, Properties, Embeds)
+        - Toolbar, Shortcuts & UI
+        - Performance
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or workflow need does this solve?
+      placeholder: Describe how you use NotePages and where you currently hit friction...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      placeholder: How would you like this feature to work?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or references (Optional)
+      placeholder: Examples from other apps (GoodNotes, Notability, Excalidraw, etc.) if helpful.
+    validations:
+      required: false

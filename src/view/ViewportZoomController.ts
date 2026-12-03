@@ -159,7 +159,6 @@ export class ViewportZoomController {
       const newExtraW = clampedZoom > 1 ? Math.ceil(baseWidth * (clampedZoom - 1)) : 0;
       const oldMarginLeft = oldZoom > 1 ? Math.ceil(oldExtraW / 2) + 60 : 0;
       const newMarginLeft = clampedZoom > 1 ? Math.ceil(newExtraW / 2) + 60 : 0;
-      // With transform-origin: top center, left shifts by (newMarginLeft - oldMarginLeft) and width scales symmetrically
       const newLeft = rectBefore.left + (newMarginLeft - oldMarginLeft) + (rectBefore.width - newWidth) / 2;
       const newTop = rectBefore.top;
       const newAx = newLeft + fracX * newWidth;

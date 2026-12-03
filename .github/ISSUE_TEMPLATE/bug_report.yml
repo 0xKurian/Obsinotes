@@ -1,0 +1,90 @@
+name: Bug Report
+description: Report a bug, crash, or unexpected behavior in NotePages
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please share your environment details so we can reproduce and fix it quickly.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+      placeholder: Describe what went wrong...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we trigger this behavior?
+      placeholder: |
+        1. Open a .gnote.md notebook
+        2. Select the ... tool
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: false
+
+  - type: input
+    id: plugin_version
+    attributes:
+      label: NotePages version
+      placeholder: "e.g. 2.0.17"
+    validations:
+      required: true
+
+  - type: input
+    id: obsidian_version
+    attributes:
+      label: Obsidian version
+      placeholder: "e.g. 1.7.7"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - iPadOS / iOS
+        - Android
+    validations:
+      required: true
+
+  - type: dropdown
+    id: input_device
+    attributes:
+      label: Primary Input Device
+      options:
+        - Mouse / Trackpad
+        - Apple Pencil
+        - Samsung S Pen
+        - Microsoft Surface Pen
+        - Wacom / Graphic Tablet
+        - Touchscreen (Finger)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots, GIFs, or Console Errors (Optional)
+      description: Drag and drop screenshots/recordings or paste any errors from Developer Console (Ctrl/Cmd + Shift + I).
+    validations:
+      required: false

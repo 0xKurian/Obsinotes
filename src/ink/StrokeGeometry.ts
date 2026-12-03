@@ -347,8 +347,6 @@ export class StrokeGeometry {
     }
     const shouldSimulate = tool !== "highlighter" && !hasVaryingInput;
     const options = this.getStrokeOptions(tool, width, shouldSimulate);
-    // Keep strokePoints resolution independent of tool width for short strokes/accents,
-    // while avoiding excessive oversampling on very long strokes.
     const sampleSize =
       cleanPoints.length > 200
         ? Math.max(1.0, Math.min(options.size ?? width, width * 0.35))

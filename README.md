@@ -5,8 +5,9 @@
 **A high-performance, local-first digital notebook, PDF annotator, and handwritten whiteboard for [Obsidian](https://obsidian.md).**
 
 [![Obsidian Target](https://img.shields.io/badge/Obsidian-v1.5.12+-purple?logo=obsidian&style=flat-square)](https://obsidian.md)
-[![Version](https://img.shields.io/badge/Version-2.0.15-blue?style=flat-square)](https://github.com/0xKurian/Obsinotes/releases)
-[![Tests](https://img.shields.io/badge/Tests-253%20Passed-brightgreen?style=flat-square)](https://github.com/0xKurian/Obsinotes)
+[![Version](https://img.shields.io/github/v/release/0xKurian/Obsinotes?label=Release&color=blue&style=flat-square)](https://github.com/0xKurian/Obsinotes/releases)
+[![Downloads](https://img.shields.io/github/downloads/0xKurian/Obsinotes/total?label=GitHub%20Downloads&color=teal&style=flat-square)](https://github.com/0xKurian/Obsinotes/releases)
+[![Tests](https://img.shields.io/badge/Tests-295%20Passed-brightgreen?style=flat-square)](https://github.com/0xKurian/Obsinotes)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?logo=typescript&logoColor=white&style=flat-square)](https://www.typescriptlang.org/)
 
@@ -21,7 +22,7 @@
 **NotePages** combines the tactile freedom of pen-and-paper notebooks (like GoodNotes or Samsung Notes) with the local-first, plain-text knowledge graph of **Obsidian**. Whether you are taking lecture notes on a tablet, marking up research PDFs, sketching system architecture diagrams, or solving math equations, every page lives right inside your Obsidian Vault.
 
 > [!NOTE]
-> **100% Local & Open Storage:** Every notebook is stored inside your vault as a `.gnote` file containing a clean JSON schema wrapped with Obsidian frontmatter. Everything syncs seamlessly via Obsidian Sync, Git, Syncthing, or iCloud—no cloud lock-in, no telemetry, and full **Markdown source toggle** anytime.
+> **100% Local & Open Storage:** New notebooks are created as `.gnote.md` files (with full backward compatibility for `.gnote` files), storing a clean JSON schema wrapped with Obsidian YAML frontmatter and a default `#notepages` tag so notebooks appear natively in **Graph View**, **Backlinks**, and **Properties**. Everything syncs seamlessly via Obsidian Sync, Git, Syncthing, or iCloud—no cloud lock-in, no telemetry, and full **Markdown source toggle** anytime.
 
 ---
 
@@ -101,6 +102,12 @@ You can create a `.gnote` notebook in any of three ways:
 - **Native LaTeX Math:** Write inline (`$E = mc^2$`) or display blocks (`$$\int_0^\infty e^{-x^2}\,dx$$`) rendered natively via Obsidian's MathJax engine.
 - **Obsidian Wikilinks:** Insert `[[Note Name]]` or `[[Note Name|Alias]]` inside text boxes and sticky notes—click to open or hover with `Ctrl/Cmd` for standard Obsidian page previews.
 - **Images (`I`):** Insert vault images via file picker, drag-and-drop images onto a page, or paste screenshots directly from your clipboard (`Ctrl/Cmd + V`).
+
+### 5. Native-Style Properties, Graph View & What's New
+- **Graph View & Backlinks Integration:** New notebooks use `.gnote.md` with a default `#notepages` tag so they connect naturally in Obsidian's Graph View and file search.
+- **Properties Editor (`PropertiesModal`):** Open **Page Menu → Properties** to add, edit, or remove YAML frontmatter (`tags`, `aliases`, lists, numbers, checkboxes) with native-style autocomplete and context menus.
+- **Atomic Frontmatter Preservation:** Saving uses `vault.process()` to merge plugin metadata atomically, preserving external edits made in Obsidian's Properties sidebar, Dataview fields, or Bases.
+- **Welcome & What's New Modal:** View release highlights after updates or anytime via **`NotePages: Show what's new`** (toggleable in **Settings → Community and feedback**).
 
 ---
 

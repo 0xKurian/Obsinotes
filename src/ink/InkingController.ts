@@ -126,11 +126,6 @@ export class InkingController {
     return this.zoomLevel;
   }
 
-  /**
-   * Returns the eraser radius in page coordinates scaled inversely by zoom so
-   * the eraser maintains a consistent screen size and shrinks relative to the
-   * page when zoomed in.
-   */
   getEffectiveEraserRadius(): number {
     return this.eraserRadius / this.getZoomLevel();
   }

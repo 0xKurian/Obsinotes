@@ -1261,7 +1261,7 @@ export class NotePagesView
             const rawFallback = JSON.stringify(this.document);
             await this.storageManager.createEmergencyBackup(this.file, rawFallback);
           } catch {
-            // Best-effort emergency backup
+            console.warn("NotePages: emergency backup creation failed.");
           }
         }
         new Notice(`Save blocked: invalid notebook structure (${validation.errors[0] || "unknown error"})`);

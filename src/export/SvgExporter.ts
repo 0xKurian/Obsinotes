@@ -411,13 +411,9 @@ export async function exportPageToSvgAsync(
   }
   for (const vaultPath of pathsToResolve) {
     if (resolvedMap.has(vaultPath)) continue;
-    try {
-      const dataUri = await options.dataUriResolver(vaultPath);
-      if (dataUri) {
-        resolvedMap.set(vaultPath, dataUri);
-      }
-    } catch {
-      // Fall back to resourceResolver
+    const dataUri = await options.dataUriResolver(vaultPath).catch(() => null);
+    if (dataUri) {
+      resolvedMap.set(vaultPath, dataUri);
     }
   }
   return exportPageToSvg(page, {

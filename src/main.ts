@@ -364,7 +364,7 @@ export default class NotePagesPlugin extends Plugin {
       id: "report-github-issue",
       name: "Report an issue on GitHub",
       callback: () => {
-        window.open("https://github.com/0xKurian/Obsinotes/issues/new", "_blank");
+        openSafeExternalUrl(FALLBACK_FEEDBACK_URL, FALLBACK_FEEDBACK_URL);
       }
     });
 
