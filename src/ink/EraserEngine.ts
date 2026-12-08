@@ -191,6 +191,9 @@ export class EraserEngine {
     const deletedIds: string[] = [];
 
     for (const stroke of candidates) {
+      if (stroke.locked) {
+        continue;
+      }
       if (this.hitTestStroke(stroke, eraserX, eraserY, radius)) {
         deletedSet.add(stroke.id);
         deletedIds.push(stroke.id);
@@ -239,6 +242,9 @@ export class EraserEngine {
     const deletedIds: string[] = [];
 
     for (const stroke of candidates) {
+      if (stroke.locked) {
+        continue;
+      }
       const b = stroke.bounds;
       if (
         chunkMaxX < b.minX ||
@@ -404,6 +410,9 @@ export class EraserEngine {
       let stepChanged = false;
 
       for (const stroke of candidates) {
+        if (stroke.locked) {
+          continue;
+        }
         if (!this.hitTestStroke(stroke, pt.x, pt.y, radius)) {
           continue;
         }
@@ -642,6 +651,9 @@ export class EraserEngine {
     const deletedIds: string[] = [];
 
     for (const shape of candidates) {
+      if (shape.locked) {
+        continue;
+      }
       if (this.hitTestShape(shape, eraserX, eraserY, radius)) {
         deletedSet.add(shape.id);
         deletedIds.push(shape.id);
@@ -691,6 +703,9 @@ export class EraserEngine {
     const deletedIds: string[] = [];
 
     for (const shape of candidates) {
+      if (shape.locked) {
+        continue;
+      }
       const b = shape.bounds;
       const strokePad = Math.max(4, shape.strokeWidth / 2);
       if (

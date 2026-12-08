@@ -121,6 +121,15 @@ export class SelectionController {
     );
   }
 
+  isSelectionLocked(): boolean {
+    return (
+      this.selectedStrokes.some((s) => Boolean(s.locked)) ||
+      this.selectedShapes.some((sh) => Boolean(sh.locked)) ||
+      this.selectedTexts.some((t) => Boolean(t.locked)) ||
+      this.selectedImages.some((img) => Boolean(img.locked))
+    );
+  }
+
   getSelectedStrokes(): StrokeObject[] {
     return this.selectedStrokes;
   }
@@ -232,52 +241,63 @@ export class SelectionController {
     this.dragStartPoint = { x: pageCoords.x, y: pageCoords.y };
 
     if (this.hasSelection() && this.activePageId === page.id && this.combinedBounds) {
-      const hitHandle = SelectionEngine.hitTestHandle(
-        this.combinedBounds,
-        pageCoords.x,
-        pageCoords.y,
-        12
-      );
+      if (this.isSelectionLocked()) {
+        const insideLockedBox =
+          pageCoords.x >= this.combinedBounds.minX &&
+          pageCoords.x <= this.combinedBounds.maxX &&
+          pageCoords.y >= this.combinedBounds.minY &&
+          pageCoords.y <= this.combinedBounds.maxY;
+        if (insideLockedBox) {
+          return;
+        }
+      } else {
+        const hitHandle = SelectionEngine.hitTestHandle(
+          this.combinedBounds,
+          pageCoords.x,
+          pageCoords.y,
+          12
+        );
 
-      if (hitHandle) {
-        this.activeHandle = hitHandle;
-        this.mode = hitHandle === "rotate" ? "rotating" : "resizing";
-        this.initialBounds = { ...this.combinedBounds };
-        this.initialStrokes = this.selectedStrokes.map((s) => ({
-          ...s,
-          points: s.points.map((p) => ({ ...p }))
-        }));
-        this.initialShapes = this.selectedShapes.map((sh) => ({
-          ...sh,
-          geometryData: { ...sh.geometryData }
-        }));
-        this.initialTexts = this.selectedTexts.map((t) => ({ ...t }));
-        this.initialImages = this.selectedImages.map((img) => ({ ...img }));
-        return;
-      }
+        if (hitHandle) {
+          this.activeHandle = hitHandle;
+          this.mode = hitHandle === "rotate" ? "rotating" : "resizing";
+          this.initialBounds = { ...this.combinedBounds };
+          this.initialStrokes = this.selectedStrokes.map((s) => ({
+            ...s,
+            points: s.points.map((p) => ({ ...p }))
+          }));
+          this.initialShapes = this.selectedShapes.map((sh) => ({
+            ...sh,
+            geometryData: { ...sh.geometryData }
+          }));
+          this.initialTexts = this.selectedTexts.map((t) => ({ ...t }));
+          this.initialImages = this.selectedImages.map((img) => ({ ...img }));
+          return;
+        }
 
-      const insideBox =
-        pageCoords.x >= this.combinedBounds.minX &&
-        pageCoords.x <= this.combinedBounds.maxX &&
-        pageCoords.y >= this.combinedBounds.minY &&
-        pageCoords.y <= this.combinedBounds.maxY;
+        const insideBox =
+          pageCoords.x >= this.combinedBounds.minX &&
+          pageCoords.x <= this.combinedBounds.maxX &&
+          pageCoords.y >= this.combinedBounds.minY &&
+          pageCoords.y <= this.combinedBounds.maxY;
 
-      if (insideBox) {
-        this.mode = "moving";
-        this.initialBounds = { ...this.combinedBounds };
-        this.initialStrokes = this.selectedStrokes.map((s) => ({
-          ...s,
-          points: s.points.map((p) => ({ ...p }))
-        }));
-        this.initialShapes = this.selectedShapes.map((sh) => ({
-          ...sh,
-          geometryData: { ...sh.geometryData }
-        }));
-        this.initialTexts = this.selectedTexts.map((t) => ({ ...t }));
-        this.initialImages = this.selectedImages.map((img) => ({ ...img }));
-        this.currentPreviewCanvas = activeCanvas;
-        this.callbacks.onMoveStart?.(page.id, this.initialBounds, e.clientX, e.clientY);
-        return;
+        if (insideBox) {
+          this.mode = "moving";
+          this.initialBounds = { ...this.combinedBounds };
+          this.initialStrokes = this.selectedStrokes.map((s) => ({
+            ...s,
+            points: s.points.map((p) => ({ ...p }))
+          }));
+          this.initialShapes = this.selectedShapes.map((sh) => ({
+            ...sh,
+            geometryData: { ...sh.geometryData }
+          }));
+          this.initialTexts = this.selectedTexts.map((t) => ({ ...t }));
+          this.initialImages = this.selectedImages.map((img) => ({ ...img }));
+          this.currentPreviewCanvas = activeCanvas;
+          this.callbacks.onMoveStart?.(page.id, this.initialBounds, e.clientX, e.clientY);
+          return;
+        }
       }
     }
 
@@ -486,16 +506,16 @@ export class SelectionController {
         const spatialIndex = PageSpatialIndexRegistry.getOrBuild(page);
         const selectedStrokes = spatialIndex
           .queryStrokes(lassoBounds)
-          .filter((s) => SelectionEngine.isStrokeSelectedByLasso(s, this.lassoPoints, 0.45, lassoBounds));
+          .filter((s) => !s.locked && SelectionEngine.isStrokeSelectedByLasso(s, this.lassoPoints, 0.45, lassoBounds));
         const selectedShapes = spatialIndex
           .queryShapes(lassoBounds)
-          .filter((sh) => SelectionEngine.isShapeSelectedByLasso(sh, this.lassoPoints, lassoBounds));
+          .filter((sh) => !sh.locked && SelectionEngine.isShapeSelectedByLasso(sh, this.lassoPoints, lassoBounds));
         const selectedImages = spatialIndex
           .queryImages(lassoBounds)
-          .filter((img) => SelectionEngine.isImageSelectedByLasso(img, this.lassoPoints, lassoBounds));
+          .filter((img) => !img.locked && SelectionEngine.isImageSelectedByLasso(img, this.lassoPoints, lassoBounds));
         const selectedTexts = spatialIndex
           .queryTexts(lassoBounds)
-          .filter((t) => SelectionEngine.isTextSelectedByLasso(t, this.lassoPoints, lassoBounds));
+          .filter((t) => !t.locked && SelectionEngine.isTextSelectedByLasso(t, this.lassoPoints, lassoBounds));
 
         if (
           selectedStrokes.length > 0 ||
@@ -608,7 +628,7 @@ export class SelectionController {
   }
 
   deleteSelection(page: PageData, activeCanvas: HTMLCanvasElement): void {
-    if (!this.hasSelection()) {
+    if (!this.hasSelection() || this.isSelectionLocked()) {
       return;
     }
 
@@ -628,7 +648,7 @@ export class SelectionController {
   }
 
   changeColor(newColor: string, page: PageData, activeCanvas: HTMLCanvasElement): void {
-    if (!this.hasSelection()) {
+    if (!this.hasSelection() || this.isSelectionLocked()) {
       return;
     }
 
@@ -1133,8 +1153,9 @@ export class SelectionController {
     ctx: CanvasRenderingContext2D,
     bounds: StrokeBoundingBox
   ): void {
+    const locked = this.isSelectionLocked();
     ctx.save();
-    ctx.strokeStyle = "#2563eb";
+    ctx.strokeStyle = locked ? "#d97706" : "#2563eb";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
 
@@ -1145,6 +1166,23 @@ export class SelectionController {
     const h = bounds.maxY - bounds.minY + pad * 2;
 
     ctx.strokeRect(x, y, w, h);
+
+    if (locked) {
+      ctx.setLineDash([]);
+      const badgeSize = 16;
+      const bx = x + w - badgeSize;
+      const by = y - badgeSize / 2;
+      ctx.fillStyle = "#d97706";
+      ctx.fillRect(bx, by, badgeSize, badgeSize);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx + 4, by + 7, 8, 6);
+      ctx.beginPath();
+      ctx.arc(bx + 8, by + 7, 3, Math.PI, 0);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
 
     const handles = SelectionEngine.getHandlePositions(bounds);
     ctx.setLineDash([]);

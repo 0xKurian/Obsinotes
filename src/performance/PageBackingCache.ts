@@ -2,6 +2,7 @@ import { PageDimensions, ShapeObject, StrokeBoundingBox, StrokeObject } from "..
 import { StrokeGeometry } from "../ink/StrokeGeometry";
 import { ShapeRecognizer } from "../shape/ShapeRecognizer";
 import { PageSpatialIndex } from "../geometry/PageSpatialIndex";
+import { getOrderedCanvasItems } from "../model/LayerOrder";
 
 interface BackingEntry {
   canvas: HTMLCanvasElement;
@@ -141,17 +142,28 @@ export class PageBackingCache {
     backingCtx.clip();
     backingCtx.clearRect(minX, minY, rectW, rectH);
 
-    for (const stroke of candidateStrokes) {
-      if (stroke.tool === "highlighter") {
-        StrokeGeometry.renderStroke(backingCtx, stroke);
+    const orderedCandidates = getOrderedCanvasItems(candidateStrokes, candidateShapes);
+    if (orderedCandidates) {
+      for (const entry of orderedCandidates) {
+        if (entry.kind === "stroke") {
+          StrokeGeometry.renderStroke(backingCtx, entry.item);
+        } else {
+          ShapeRecognizer.renderShape(backingCtx, entry.item);
+        }
       }
-    }
-    for (const shape of candidateShapes) {
-      ShapeRecognizer.renderShape(backingCtx, shape);
-    }
-    for (const stroke of candidateStrokes) {
-      if (stroke.tool !== "highlighter") {
-        StrokeGeometry.renderStroke(backingCtx, stroke);
+    } else {
+      for (const stroke of candidateStrokes) {
+        if (stroke.tool === "highlighter") {
+          StrokeGeometry.renderStroke(backingCtx, stroke);
+        }
+      }
+      for (const shape of candidateShapes) {
+        ShapeRecognizer.renderShape(backingCtx, shape);
+      }
+      for (const stroke of candidateStrokes) {
+        if (stroke.tool !== "highlighter") {
+          StrokeGeometry.renderStroke(backingCtx, stroke);
+        }
       }
     }
     backingCtx.restore();
@@ -254,6 +266,18 @@ export class PageBackingCache {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, dimensions.width, dimensions.height);
+
+    const ordered = getOrderedCanvasItems(strokes, shapes);
+    if (ordered) {
+      for (const entry of ordered) {
+        if (entry.kind === "stroke") {
+          StrokeGeometry.renderStroke(ctx, entry.item);
+        } else {
+          ShapeRecognizer.renderShape(ctx, entry.item);
+        }
+      }
+      return;
+    }
 
     for (const stroke of strokes) {
       if (stroke.tool === "highlighter") {

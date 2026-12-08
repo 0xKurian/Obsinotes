@@ -1,6 +1,7 @@
 import { setIcon } from "obsidian";
-import { PenPreset, ShapeType, StrokePattern } from "../../types";
+import { LayerAction, PenPreset, ShapeFillMode, ShapeType, StrokePattern } from "../../types";
 import type { NotePagesToolbarDelegate } from "../NotePagesToolbar";
+import { getAvailableFontOptions, querySystemFonts } from "../../text/FontRegistry";
 
 export const STROKE_WIDTH_PRESETS: readonly number[] = [1, 2.5, 5, 12];
 
@@ -20,6 +21,7 @@ export interface ToolbarSubDockRefs {
   penPresetsContainer: HTMLElement;
   renderPenPresets: (presets: PenPreset[], activeTool: string, activeColor: string, activeWidth: number, activePattern: StrokePattern) => void;
   textControlsContainer: HTMLElement;
+  textFontSelect: HTMLSelectElement;
   textSizeSelect: HTMLSelectElement;
   textBoldBtn: HTMLButtonElement;
   textItalicBtn: HTMLButtonElement;
@@ -50,6 +52,11 @@ export interface ToolbarSubDockRefs {
   selectionActionsContainer: HTMLElement;
   selectionLassoBtn: HTMLButtonElement;
   selectionPanBtn: HTMLButtonElement;
+  bringToFrontBtn: HTMLButtonElement;
+  bringForwardBtn: HTMLButtonElement;
+  sendBackwardBtn: HTMLButtonElement;
+  sendToBackBtn: HTMLButtonElement;
+  lockSelectionBtn: HTMLButtonElement;
   duplicateSelectionBtn: HTMLButtonElement;
   deleteSelectionBtn: HTMLButtonElement;
 }
@@ -75,6 +82,58 @@ export function buildToolbarSubDock(
   textControlsContainer.toggle(currentActiveTool === "text");
 
   const textOpts = delegate.getTextOptions();
+  const customFonts = delegate.getCustomFontFamilies ? delegate.getCustomFontFamilies() : [];
+  const textFontSelect = textControlsContainer.createEl("select", {
+    cls: "notepages-text-font-select"
+  });
+  textFontSelect.setAttribute("title", "Font family");
+
+  const populateFontSelect = (
+    options: ReturnType<typeof getAvailableFontOptions>,
+    selectedValue: string
+  ): void => {
+    const prevValue = textFontSelect.value || selectedValue;
+    textFontSelect.empty();
+    let hasSelected = false;
+    for (const fontOpt of options) {
+      const opt = textFontSelect.createEl("option", {
+        value: fontOpt.value,
+        text: fontOpt.label
+      });
+      if (fontOpt.value === prevValue) {
+        opt.selected = true;
+        hasSelected = true;
+      }
+    }
+    if (!hasSelected && prevValue) {
+      const customOpt = textFontSelect.createEl("option", {
+        value: prevValue,
+        text: prevValue.split(",")[0].replace(/^["']|["']$/g, "")
+      });
+      customOpt.selected = true;
+    }
+  };
+
+  populateFontSelect(
+    getAvailableFontOptions(customFonts),
+    textOpts.fontFamily || "Inter, sans-serif"
+  );
+  let loadedSystemFonts = false;
+  delegate.registerDomEvent(textFontSelect, "focus", () => {
+    if (loadedSystemFonts) {
+      return;
+    }
+    loadedSystemFonts = true;
+    void querySystemFonts(delegate.getCustomFontFamilies ? delegate.getCustomFontFamilies() : []).then(
+      (options) => {
+        populateFontSelect(options, textFontSelect.value || "Inter, sans-serif");
+      }
+    );
+  });
+  delegate.registerDomEvent(textFontSelect, "change", () => {
+    delegate.onTextFontChanged?.(textFontSelect.value);
+  });
+
   const textSizeSelect = textControlsContainer.createEl("select", {
     cls: "notepages-text-size-select"
   });
@@ -179,14 +238,36 @@ export function buildToolbarSubDock(
     });
   }
 
+  const initialFillMode: ShapeFillMode = delegate.getShapeFillMode
+    ? delegate.getShapeFillMode()
+    : delegate.isShapeFillEnabled()
+      ? "translucent"
+      : "none";
+  const applyFillButtonState = (btn: HTMLButtonElement, mode: ShapeFillMode): void => {
+    btn.toggleClass("is-active", mode !== "none");
+    btn.toggleClass("is-solid-fill", mode === "solid");
+    btn.toggleClass("is-tint-fill", mode === "translucent");
+    const label =
+      mode === "solid"
+        ? "Shape fill: Solid 100% (click to switch to Tint)"
+        : mode === "translucent"
+          ? "Shape fill: Tint 22% (click to turn Off)"
+          : "Shape fill: None (click to enable Solid 100%)";
+    btn.setAttribute("title", label);
+  };
   const shapeFillBtn = shapeControlsContainer.createEl("button", {
-    cls: delegate.isShapeFillEnabled() ? "notepages-tool-button is-active" : "notepages-tool-button"
+    cls: "notepages-tool-button"
   });
-  shapeFillBtn.setAttribute("title", "Toggle shape fill");
   setIcon(shapeFillBtn, "paint-bucket");
+  applyFillButtonState(shapeFillBtn, initialFillMode);
   delegate.registerDomEvent(shapeFillBtn, "click", () => {
-    const filled = delegate.onToggleShapeFill();
-    shapeFillBtn.toggleClass("is-active", filled);
+    if (delegate.onCycleShapeFillMode) {
+      const nextMode = delegate.onCycleShapeFillMode();
+      applyFillButtonState(shapeFillBtn, nextMode);
+    } else {
+      const filled = delegate.onToggleShapeFill();
+      applyFillButtonState(shapeFillBtn, filled ? "translucent" : "none");
+    }
   });
 
   const stickyControlsContainer = subToolbarEl.createDiv({
@@ -610,6 +691,32 @@ export function buildToolbarSubDock(
     callbacks.onSelectionSubModeSelected("pan");
   });
 
+  const createLayerBtn = (action: LayerAction, icon: string, title: string): HTMLButtonElement => {
+    const btn = selectionActionsContainer.createEl("button", {
+      cls: "notepages-tool-button"
+    });
+    setIcon(btn, icon);
+    btn.setAttribute("title", title);
+    delegate.registerDomEvent(btn, "click", () => {
+      delegate.onReorderSelection?.(action);
+    });
+    return btn;
+  };
+
+  const bringToFrontBtn = createLayerBtn("bringToFront", "chevrons-up", "Bring to front");
+  const bringForwardBtn = createLayerBtn("bringForward", "chevron-up", "Bring forward");
+  const sendBackwardBtn = createLayerBtn("sendBackward", "chevron-down", "Send backward");
+  const sendToBackBtn = createLayerBtn("sendToBack", "chevrons-down", "Send to back");
+
+  const lockSelectionBtn = selectionActionsContainer.createEl("button", {
+    cls: "notepages-tool-button"
+  });
+  setIcon(lockSelectionBtn, "lock");
+  lockSelectionBtn.setAttribute("title", "Lock / unlock selection");
+  delegate.registerDomEvent(lockSelectionBtn, "click", () => {
+    delegate.onToggleLockSelection?.();
+  });
+
   const duplicateSelectionBtn = selectionActionsContainer.createEl("button", {
     cls: "notepages-tool-button"
   });
@@ -632,6 +739,7 @@ export function buildToolbarSubDock(
     penPresetsContainer,
     renderPenPresets,
     textControlsContainer,
+    textFontSelect,
     textSizeSelect,
     textBoldBtn,
     textItalicBtn,
@@ -662,6 +770,11 @@ export function buildToolbarSubDock(
     selectionActionsContainer,
     selectionLassoBtn,
     selectionPanBtn,
+    bringToFrontBtn,
+    bringForwardBtn,
+    sendBackwardBtn,
+    sendToBackBtn,
+    lockSelectionBtn,
     duplicateSelectionBtn,
     deleteSelectionBtn
   };

@@ -7,6 +7,7 @@ import {
   ImageObject
 } from "../types";
 import { StrokeGeometry } from "../ink/StrokeGeometry";
+import { getSortedPageElements, hasExplicitPageZIndex } from "../model/LayerOrder";
 
 export interface SvgExportOptions {
   includeTemplate?: boolean;
@@ -352,6 +353,25 @@ export function exportPageToSvg(
   if (options.includePdfBackground !== false && page.pdfSource?.svgPath) {
     const bgSrc = options.resourceResolver ? options.resourceResolver(page.pdfSource.svgPath) : page.pdfSource.svgPath;
     svg += `  <g id="pdf-background-layer">\n    <image href="${escapeXml(bgSrc)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="none"/>\n  </g>\n`;
+  }
+
+  if (hasExplicitPageZIndex(page)) {
+    const sorted = getSortedPageElements(page);
+    svg += `  <g id="layered-elements">\n`;
+    for (const entry of sorted) {
+      if (entry.kind === "image") {
+        svg += `    ${renderImageToSvg(entry.item, options.resourceResolver)}\n`;
+      } else if (entry.kind === "shape") {
+        svg += `    ${renderShapeToSvg(entry.item)}\n`;
+      } else if (entry.kind === "text") {
+        svg += `    ${renderTextToSvg(entry.item)}\n`;
+      } else {
+        svg += `    ${renderStrokeToSvg(entry.item)}\n`;
+      }
+    }
+    svg += `  </g>\n`;
+    svg += `</svg>`;
+    return svg;
   }
 
   if (page.images && page.images.length > 0) {

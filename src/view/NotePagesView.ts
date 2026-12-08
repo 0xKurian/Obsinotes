@@ -31,6 +31,8 @@ import {
   StrokeObject,
   ShapeObject,
   ShapeType,
+  ShapeFillMode,
+  LayerAction,
   StrokePattern,
   SelectionSubMode,
   TextObject,
@@ -65,8 +67,12 @@ import {
   DeletePageCommand,
   ResizePageCommand,
   SetPageBookmarkCommand,
-  SetPageTitleCommand
+  SetPageTitleCommand,
+  ReorderElementsCommand,
+  ElementLockEntry,
+  SetElementsLockCommand
 } from "../history/HistoryManager";
+import { computeLayerReorder, getNextPageZIndex } from "../model/LayerOrder";
 import { createDefaultPenPresets } from "../settings/NotePagesSettings";
 import { DocumentSerializer } from "../storage/DocumentSerializer";
 import { StorageManager } from "../storage/StorageManager";
@@ -178,6 +184,7 @@ export class NotePagesView
 
   currentTextOptions: {
     fontSize: number;
+    fontFamily: string;
     fontWeight: string;
     italic: boolean;
     underline: boolean;
@@ -185,6 +192,7 @@ export class NotePagesView
     color: string;
   } = {
     fontSize: 16,
+    fontFamily: "Inter, sans-serif",
     fontWeight: "normal",
     italic: false,
     underline: false,
@@ -202,10 +210,14 @@ export class NotePagesView
   currentStickyColor: string = "#fef08a";
   currentShapeType: ShapeType = "rectangle";
   shapeFillEnabled: boolean = false;
+  shapeFillMode: ShapeFillMode = "none";
 
   constructor(leaf: WorkspaceLeaf, plugin: NotePagesPlugin) {
     super(leaf);
     this.plugin = plugin;
+    if (plugin?.settings?.defaultFontFamily) {
+      this.currentTextOptions.fontFamily = plugin.settings.defaultFontFamily;
+    }
     this.storageManager = new StorageManager(this.app.vault);
 
     const originalRequestSave = this.requestSave.bind(this);
@@ -379,9 +391,19 @@ export class NotePagesView
         }
         const page = this.pageManager.getPage(pageId);
         if (page) {
+          if (typeof stroke.zIndex !== "number") {
+            stroke.zIndex = getNextPageZIndex(page);
+          }
+          const needsLayeredRedraw =
+            (page.texts?.length ?? 0) > 0 ||
+            (page.images?.length ?? 0) > 0 ||
+            this.canvasHost.hasMultipleCanvasSlices(page.id);
           this.historyManager.execute(
             new AddStrokeCommand(page, stroke, (isInitial) => {
-              this.handleMutation(page, { redrawCanvas: !isInitial, debounceThumbnail: true });
+              this.handleMutation(page, {
+                redrawCanvas: !isInitial || needsLayeredRedraw,
+                debounceThumbnail: true
+              });
             })
           );
         }
@@ -392,6 +414,9 @@ export class NotePagesView
         }
         const page = this.pageManager.getPage(pageId);
         if (page) {
+          if (typeof shape.zIndex !== "number") {
+            shape.zIndex = getNextPageZIndex(page);
+          }
           this.historyManager.execute(
             new ConvertShapeCommand(page, rawStroke, shape, () => {
               this.handleMutation(page);
@@ -708,6 +733,8 @@ export class NotePagesView
       setActiveTool: (tool, commitPendingText) => this.setActiveTool(tool, commitPendingText),
       onUndo: () => this.onUndo(),
       onRedo: () => this.onRedo(),
+      reorderActiveSelection: (action) => this.reorderActiveSelection(action),
+      toggleLockActiveSelection: () => this.toggleLockActiveSelection(),
       handleMutation: (page) => this.handleMutation(page),
       insertTextBox: (targetPageId, clientX, clientY) => this.insertTextBox(targetPageId, clientX, clientY),
       insertStickyNote: (targetPageId, clientX, clientY) => this.insertStickyNote(targetPageId, clientX, clientY),
@@ -901,6 +928,7 @@ export class NotePagesView
     this.rootContainerEl = this.contentEl.createDiv({
       cls: "notepages-view-container"
     });
+    this.rootContainerEl.tabIndex = -1;
 
     this.registerDomEvent(
       this.rootContainerEl,
@@ -1018,7 +1046,10 @@ export class NotePagesView
         this.dragCoordinator.copySelection();
         return false;
       },
-      pasteSelection: () => {
+      pasteSelection: (e: KeyboardEvent) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+          return true;
+        }
         if (!this.dragCoordinator.hasClipboard()) {
           return true;
         }
@@ -1043,7 +1074,42 @@ export class NotePagesView
       addPage: () => this.addNewPage(),
       toggleOrientation: () => this.onToggleOrientation(),
       quickRename: () => this.openQuickRenameModal(),
-      clearSelection: () => this.handleEscapeShortcut()
+      clearSelection: () => this.handleEscapeShortcut(),
+      bringToFront: () => {
+        if (!this.selectionController.hasSelection()) {
+          return true;
+        }
+        this.reorderActiveSelection("bringToFront");
+        return false;
+      },
+      bringForward: () => {
+        if (!this.selectionController.hasSelection()) {
+          return true;
+        }
+        this.reorderActiveSelection("bringForward");
+        return false;
+      },
+      sendBackward: () => {
+        if (!this.selectionController.hasSelection()) {
+          return true;
+        }
+        this.reorderActiveSelection("sendBackward");
+        return false;
+      },
+      sendToBack: () => {
+        if (!this.selectionController.hasSelection()) {
+          return true;
+        }
+        this.reorderActiveSelection("sendToBack");
+        return false;
+      },
+      toggleLockSelection: () => {
+        if (!this.selectionController.hasSelection()) {
+          return true;
+        }
+        this.toggleLockActiveSelection();
+        return false;
+      }
     };
 
     const registerBinding = (
@@ -1122,12 +1188,21 @@ export class NotePagesView
 
   private handleDeleteShortcut(): boolean | void {
     if (this.selectionController.hasSelection()) {
+      if (this.selectionController.isSelectionLocked()) {
+        new Notice("Selection is locked. Unlock it first to delete.");
+        return false;
+      }
       this.dragCoordinator.deleteActiveSelection();
       return false;
     }
     const selectedImgId = this.imageController.getSelectedImageId();
     if (selectedImgId && this.pageManager) {
       const page = this.pageManager.getPageByNumber(this.currentPageNumber);
+      const selectedImg = page?.images.find((img) => img.id === selectedImgId);
+      if (selectedImg?.locked) {
+        new Notice("Image is locked. Unlock it first to delete.");
+        return false;
+      }
       if (page) {
         this.imageController.deselectImage();
         this.imageController.callbacks.onImageDeleted(page, selectedImgId);
@@ -1275,16 +1350,17 @@ export class NotePagesView
         const file = this.file;
         const doc = this.document;
         const isMarkdown = file.extension.toLowerCase() === "md";
-        if (this.textController?.isEditing()) {
+        if (clear && this.textController?.isEditing()) {
           this.textController.commitActiveEdit();
         }
+        const docToSave = this.buildDocumentForSerialization(doc);
         const written = await this.app.vault.process(file, (current) => {
           this.preservedFrontmatter = DocumentSerializer.resolveFrontmatterForSave(
             isMarkdown,
             current,
             this.preservedFrontmatter
           );
-          return DocumentSerializer.serializeDocument(doc, {
+          return DocumentSerializer.serializeDocument(docToSave, {
             existingFrontmatter: this.preservedFrontmatter
           });
         });
@@ -1323,17 +1399,38 @@ export class NotePagesView
     }
   }
 
-  getViewData(): string {
-    if (this.textController?.isEditing()) {
-      this.textController.commitActiveEdit();
+  private buildDocumentForSerialization(doc: NotebookDocument): NotebookDocument {
+    const pending = this.textController?.getActiveEditSnapshot();
+    if (!pending) {
+      return doc;
     }
+    if (pending.text.content.length === 0 && !pending.text.isSticky) {
+      return doc;
+    }
+    let changed = false;
+    const pages = doc.pages.map((p) => {
+      if (p.id !== pending.pageId) {
+        return p;
+      }
+      changed = true;
+      const exists = p.texts.some((t) => t.id === pending.text.id);
+      const texts = exists
+        ? p.texts.map((t) => (t.id === pending.text.id ? pending.text : t))
+        : [...p.texts, pending.text];
+      return { ...p, texts };
+    });
+    return changed ? { ...doc, pages } : doc;
+  }
+
+  getViewData(): string {
     if (this.isCorrupted) {
       return this.rawCorruptedData;
     }
     if (!this.document) {
       return this.data ?? "";
     }
-    return DocumentSerializer.serializeDocument(this.document, {
+    const docToSerialize = this.buildDocumentForSerialization(this.document);
+    return DocumentSerializer.serializeDocument(docToSerialize, {
       existingFrontmatter: this.preservedFrontmatter
     });
   }
@@ -2165,6 +2262,44 @@ export class NotePagesView
     }
   }
 
+  getCustomFontFamilies(): string[] {
+    return this.plugin?.settings?.customFontFamilies ?? [];
+  }
+
+  onTextFontChanged(fontFamily: string): void {
+    this.currentTextOptions.fontFamily = fontFamily;
+    if (this.textController.isEditing()) {
+      this.textController.updateActiveFormatting({ fontFamily });
+      return;
+    }
+    if (
+      this.selectionController.hasSelection() &&
+      !this.selectionController.isSelectionLocked() &&
+      this.pageManager
+    ) {
+      const pageId = this.selectionController.getActivePageId();
+      const page = pageId ? this.pageManager.getPage(pageId) : undefined;
+      const selectedTexts = this.selectionController.getSelectedTexts();
+      if (page && selectedTexts.length > 0) {
+        for (const t of selectedTexts) {
+          if (t.locked) {
+            continue;
+          }
+          const nextText: TextObject = { ...t, fontFamily };
+          this.historyManager.execute(
+            new ModifyTextCommand(page, t, nextText, () => {
+              this.handleMutation(page);
+              const frameEl = this.getPageFrame(page.pageNumber);
+              if (frameEl) {
+                this.textController.renderPageTexts(page, frameEl);
+              }
+            })
+          );
+        }
+      }
+    }
+  }
+
   onTextSizeChanged(size: number): void {
     this.currentTextOptions.fontSize = size;
     if (this.textController.isEditing()) {
@@ -2213,8 +2348,124 @@ export class NotePagesView
   }
 
   onToggleShapeFill(): boolean {
-    this.shapeFillEnabled = !this.shapeFillEnabled;
+    this.onCycleShapeFillMode();
     return this.shapeFillEnabled;
+  }
+
+  onCycleShapeFillMode(): ShapeFillMode {
+    if (this.shapeFillMode === "none") {
+      this.shapeFillMode = "solid";
+    } else if (this.shapeFillMode === "solid") {
+      this.shapeFillMode = "translucent";
+    } else {
+      this.shapeFillMode = "none";
+    }
+    this.shapeFillEnabled = this.shapeFillMode !== "none";
+    return this.shapeFillMode;
+  }
+
+  getShapeFillMode(): ShapeFillMode {
+    return this.shapeFillMode;
+  }
+
+  onReorderSelection(action: LayerAction): void {
+    this.reorderActiveSelection(action);
+  }
+
+  onToggleLockSelection(): void {
+    this.toggleLockActiveSelection();
+  }
+
+  toggleLockActiveSelection(): boolean {
+    if (!this.pageManager || !this.selectionController.hasSelection()) {
+      return false;
+    }
+    const pageId = this.selectionController.getActivePageId();
+    if (!pageId) {
+      return false;
+    }
+    const page = this.pageManager.getPage(pageId);
+    if (!page) {
+      return false;
+    }
+    const nextLocked = !this.selectionController.isSelectionLocked();
+    const entries: ElementLockEntry[] = [];
+    const collect = (items: Array<{ id: string; locked?: boolean }>): void => {
+      for (const item of items) {
+        entries.push({
+          id: item.id,
+          prevLocked: item.locked,
+          nextLocked
+        });
+      }
+    };
+    collect(this.selectionController.getSelectedStrokes());
+    collect(this.selectionController.getSelectedShapes());
+    collect(this.selectionController.getSelectedTexts());
+    collect(this.selectionController.getSelectedImages());
+
+    if (entries.length === 0) {
+      return false;
+    }
+
+    this.historyManager.execute(
+      new SetElementsLockCommand(page, entries, nextLocked, () => {
+        this.handleMutation(page);
+        const frameEl = this.getPageFrame(page.pageNumber);
+        if (frameEl) {
+          this.textController.renderPageTexts(page, frameEl);
+          this.imageController.renderPageImages(page, frameEl, (p) => this.resolveResourcePath(p));
+        }
+        const activeCanvas = this.canvasHost.getActiveCanvas(page.id);
+        const bounds = this.selectionController.getCombinedBounds();
+        if (activeCanvas && bounds) {
+          const ctx = activeCanvas.getContext("2d");
+          if (ctx) {
+            this.selectionController.renderSelectionOverlay(ctx, activeCanvas, bounds);
+          }
+        }
+        this.updateSelectionUi(this.selectionController.hasSelection());
+      })
+    );
+    new Notice(nextLocked ? "Locked selection" : "Unlocked selection");
+    return true;
+  }
+
+  reorderActiveSelection(action: LayerAction): boolean {
+    if (!this.pageManager || !this.selectionController.hasSelection()) {
+      return false;
+    }
+    const pageId = this.selectionController.getActivePageId();
+    if (!pageId) {
+      return false;
+    }
+    const page = this.pageManager.getPage(pageId);
+    if (!page) {
+      return false;
+    }
+    const targetIds = new Set<string>();
+    this.selectionController.getSelectedStrokes().forEach((s) => targetIds.add(s.id));
+    this.selectionController.getSelectedShapes().forEach((sh) => targetIds.add(sh.id));
+    this.selectionController.getSelectedTexts().forEach((t) => targetIds.add(t.id));
+    this.selectionController.getSelectedImages().forEach((img) => targetIds.add(img.id));
+
+    const entries = computeLayerReorder(page, targetIds, action);
+    if (entries.length === 0) {
+      return false;
+    }
+
+    this.historyManager.execute(
+      new ReorderElementsCommand(page, entries, () => {
+        this.handleMutation(page);
+        const frameEl = this.getPageFrame(page.pageNumber);
+        if (frameEl) {
+          this.textController.renderPageTexts(page, frameEl);
+          this.imageController.renderPageImages(page, frameEl, (p) => this.resolveResourcePath(p));
+        }
+        this.canvasHost.redrawCommittedCanvas(page.id);
+      })
+    );
+    return true;
   }
 
   onSelectStickyColor(color: string): void {
@@ -2287,6 +2538,7 @@ export class NotePagesView
 
   getTextOptions(): {
     fontSize: number;
+    fontFamily: string;
     fontWeight: string;
     italic: boolean;
     underline: boolean;
@@ -2435,14 +2687,18 @@ export class NotePagesView
 
   private syncTextToolbar(formatting: TextFormattingOptions & {
     fontSize: number;
+    fontFamily?: string;
     fontWeight: string;
     italic: boolean;
     underline: boolean;
     textAlign: "left" | "center" | "right";
     color: string;
   }): void {
-    this.currentTextOptions = { ...formatting };
-    this.toolbar.syncTextToolbar(formatting);
+    this.currentTextOptions = {
+      ...formatting,
+      fontFamily: formatting.fontFamily || this.currentTextOptions.fontFamily
+    };
+    this.toolbar.syncTextToolbar(this.currentTextOptions);
   }
 
   private setActiveWidth(width: number): void {
@@ -2477,7 +2733,7 @@ export class NotePagesView
   }
 
   private updateSelectionUi(hasSelection: boolean): void {
-    this.toolbar.updateSelectionUi(hasSelection);
+    this.toolbar.updateSelectionUi(hasSelection, this.selectionController.isSelectionLocked());
   }
 
   private clearActiveSelectionCanvas(): void {
@@ -2737,6 +2993,9 @@ export class NotePagesView
 
   private getShapeFillColor(): string {
     const strokeColor = this.inkingController.currentColor;
+    if (this.shapeFillMode === "solid") {
+      return strokeColor;
+    }
     if (strokeColor.startsWith("#")) {
       const hex = strokeColor.replace("#", "");
       if (hex.length === 6) {

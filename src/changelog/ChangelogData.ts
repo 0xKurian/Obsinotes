@@ -7,6 +7,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.0.18",
+    date: "2026-12-08",
+    highlights: [
+      "Unified Z-order layering across strokes, shapes, images, and text boxes with Bring to Front, Bring Forward, Send Backward, and Send to Back controls.",
+      "Added 100% solid shape fill mode alongside translucent tint fill so shapes can completely cover and reveal content underneath.",
+      "Added Object Locking (toolbar, context menu, and Mod+Shift+L) to protect headings, images, shapes, and strokes from accidental edits, moves, or erasing.",
+      "Added System Fonts picker in the text toolbar plus Default Font and Custom Font Families settings.",
+      "Added direct clipboard paste (Ctrl/Cmd+V and right-click Paste) for screenshots, images, wikilinks, and plain text at the cursor."
+    ],
+    fixes: [
+      "Fixed Lasso double-click creating stray text boxes on empty canvas while preserving double-click to edit existing text boxes.",
+      "Fixed background autosave closing the active text box editor after 1-2 seconds when editing LaTeX or text.",
+      "Fixed inline LaTeX baseline vertical alignment inside text boxes."
+    ]
+  },
+  {
     version: "2.0.17",
     date: "2026-11-24",
     highlights: [

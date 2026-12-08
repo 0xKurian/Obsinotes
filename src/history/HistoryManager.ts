@@ -1,4 +1,5 @@
 import { PageData, PageDimensions, PageOrientation, ShapeObject, StrokeObject, TextObject, ImageObject } from "../types";
+import { applyPageZIndexMap, LayerReorderEntry } from "../model/LayerOrder";
 
 export interface HistoryCommand {
   id: string;
@@ -852,6 +853,108 @@ export class SetPageTitleCommand implements HistoryCommand {
   undo(): void {
     this.page.title = this.prevTitle;
     this.onMutate(this.page);
+  }
+
+  redo(): void {
+    this.execute();
+  }
+}
+
+export class ReorderElementsCommand implements HistoryCommand {
+  readonly id: string;
+  readonly description = "Reorder layers";
+  private page: PageData;
+  private prevMap: Map<string, number | undefined>;
+  private nextMap: Map<string, number | undefined>;
+  private onMutate: (page: PageData) => void;
+
+  constructor(
+    page: PageData,
+    entries: LayerReorderEntry[],
+    onMutate: (page: PageData) => void
+  ) {
+    this.id = "cmd-reorder-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
+    this.page = page;
+    this.prevMap = new Map(entries.map((entry) => [entry.id, entry.prevZ]));
+    this.nextMap = new Map(entries.map((entry) => [entry.id, entry.nextZ]));
+    this.onMutate = onMutate;
+  }
+
+  execute(): void {
+    applyPageZIndexMap(this.page, this.nextMap);
+    this.onMutate(this.page);
+  }
+
+  undo(): void {
+    applyPageZIndexMap(this.page, this.prevMap);
+    this.onMutate(this.page);
+  }
+
+  redo(): void {
+    this.execute();
+  }
+}
+
+export interface ElementLockEntry {
+  id: string;
+  prevLocked: boolean | undefined;
+  nextLocked: boolean;
+}
+
+export class SetElementsLockCommand implements HistoryCommand {
+  readonly id: string;
+  readonly description: string;
+  private page: PageData;
+  private entries: ElementLockEntry[];
+  private onMutate: (page: PageData) => void;
+
+  constructor(
+    page: PageData,
+    entries: ElementLockEntry[],
+    locked: boolean,
+    onMutate: (page: PageData) => void
+  ) {
+    this.id = "cmd-lock-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
+    this.description = locked ? "Lock elements" : "Unlock elements";
+    this.page = page;
+    this.entries = entries;
+    this.onMutate = onMutate;
+  }
+
+  private applyLockState(useNext: boolean): void {
+    const byId = new Map<string, boolean | undefined>();
+    for (const entry of this.entries) {
+      byId.set(entry.id, useNext ? (entry.nextLocked ? true : undefined) : entry.prevLocked);
+    }
+    const updateList = <T extends { id: string; locked?: boolean }>(items: T[] | undefined): void => {
+      if (!items) {
+        return;
+      }
+      for (const item of items) {
+        if (!byId.has(item.id)) {
+          continue;
+        }
+        const val = byId.get(item.id);
+        if (val === undefined) {
+          delete item.locked;
+        } else {
+          item.locked = val;
+        }
+      }
+    };
+    updateList(this.page.strokes);
+    updateList(this.page.shapes);
+    updateList(this.page.texts);
+    updateList(this.page.images);
+    this.onMutate(this.page);
+  }
+
+  execute(): void {
+    this.applyLockState(true);
+  }
+
+  undo(): void {
+    this.applyLockState(false);
   }
 
   redo(): void {

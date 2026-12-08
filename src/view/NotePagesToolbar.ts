@@ -2,11 +2,13 @@ import { setIcon } from "obsidian";
 import {
   EraserMode,
   HotkeyActionId,
+  LayerAction,
   PageOrientation,
   PageSizePreset,
   PaperTemplateType,
   PenPreset,
   SelectionSubMode,
+  ShapeFillMode,
   ShapeType,
   StrokePattern,
   ToolbarLayoutConfig,
@@ -39,6 +41,8 @@ export interface NotePagesToolbarDelegate {
   getActiveEraserRadius?(): number;
   onSetSelectionSubMode?(mode: SelectionSubMode): void;
   getActiveSelectionSubMode?(): SelectionSubMode;
+  onReorderSelection?(action: LayerAction): void;
+  onToggleLockSelection?(): void;
   onDuplicateSelection(): void;
   onDeleteSelection(): void;
   onSelectPaperTemplate(type: PaperTemplateType): void;
@@ -67,6 +71,8 @@ export interface NotePagesToolbarDelegate {
   shouldDimToolbarWhileDrawing?(): boolean;
   shouldSuppressToolbarContextMenu?(e: MouseEvent): boolean;
   onTextSizeChanged(size: number): void;
+  onTextFontChanged?(fontFamily: string): void;
+  getCustomFontFamilies?(): string[];
   onTextBoldToggled(): void;
   onTextItalicToggled(): void;
   onTextUnderlineToggled(): void;
@@ -74,6 +80,8 @@ export interface NotePagesToolbarDelegate {
   onTextDone(): void;
   onSelectShapeType(shape: ShapeType): void;
   onToggleShapeFill(): boolean;
+  onCycleShapeFillMode?(): ShapeFillMode;
+  getShapeFillMode?(): ShapeFillMode;
   onSelectStickyColor(color: string): void;
   getNotebookTemplate(): { type: PaperTemplateType };
   getNotebookOrientation(): PageOrientation;
@@ -86,6 +94,7 @@ export interface NotePagesToolbarDelegate {
   getCurrentStickyColor(): string;
   getTextOptions(): {
     fontSize: number;
+    fontFamily?: string;
     fontWeight: string;
     italic: boolean;
     underline: boolean;
@@ -135,6 +144,7 @@ export class NotePagesToolbar {
   zoomInBtn!: HTMLButtonElement;
   toolButtons: Map<ToolType, HTMLElement> = new Map();
   textControlsContainer!: HTMLElement;
+  textFontSelect!: HTMLSelectElement;
   textSizeSelect!: HTMLSelectElement;
   textBoldBtn!: HTMLButtonElement;
   textItalicBtn!: HTMLButtonElement;
@@ -174,6 +184,11 @@ export class NotePagesToolbar {
   selectionActionsContainer!: HTMLElement;
   selectionLassoBtn!: HTMLButtonElement;
   selectionPanBtn!: HTMLButtonElement;
+  bringToFrontBtn!: HTMLButtonElement;
+  bringForwardBtn!: HTMLButtonElement;
+  sendBackwardBtn!: HTMLButtonElement;
+  sendToBackBtn!: HTMLButtonElement;
+  lockSelectionBtn!: HTMLButtonElement;
   duplicateSelectionBtn!: HTMLButtonElement;
   deleteSelectionBtn!: HTMLButtonElement;
   paperTemplateButtons: Map<PaperTemplateType, HTMLElement> = new Map();
@@ -462,6 +477,7 @@ export class NotePagesToolbar {
     });
 
     this.textControlsContainer = refs.textControlsContainer;
+    this.textFontSelect = refs.textFontSelect;
     this.textSizeSelect = refs.textSizeSelect;
     this.textBoldBtn = refs.textBoldBtn;
     this.textItalicBtn = refs.textItalicBtn;
@@ -494,6 +510,11 @@ export class NotePagesToolbar {
     this.selectionActionsContainer = refs.selectionActionsContainer;
     this.selectionLassoBtn = refs.selectionLassoBtn;
     this.selectionPanBtn = refs.selectionPanBtn;
+    this.bringToFrontBtn = refs.bringToFrontBtn;
+    this.bringForwardBtn = refs.bringForwardBtn;
+    this.sendBackwardBtn = refs.sendBackwardBtn;
+    this.sendToBackBtn = refs.sendToBackBtn;
+    this.lockSelectionBtn = refs.lockSelectionBtn;
     this.duplicateSelectionBtn = refs.duplicateSelectionBtn;
     this.deleteSelectionBtn = refs.deleteSelectionBtn;
   }
@@ -1066,6 +1087,14 @@ export class NotePagesToolbar {
     }
   }
 
+  setShapeFillMode(mode: ShapeFillMode): void {
+    if (this.shapeFillBtn) {
+      this.shapeFillBtn.toggleClass("is-active", mode !== "none");
+      this.shapeFillBtn.toggleClass("is-solid-fill", mode === "solid");
+      this.shapeFillBtn.toggleClass("is-tint-fill", mode === "translucent");
+    }
+  }
+
   setStickyColor(color: string): void {
     const normalizedTarget = color.toLowerCase();
     for (const c of this.stickyChips) {
@@ -1086,13 +1115,31 @@ export class NotePagesToolbar {
     }
   }
 
-  updateSelectionUi(hasSelection: boolean): void {
+  updateSelectionUi(hasSelection: boolean, isLocked: boolean = false): void {
     this.hasSelection = hasSelection;
+    if (this.bringToFrontBtn) {
+      this.bringToFrontBtn.toggle(hasSelection);
+    }
+    if (this.bringForwardBtn) {
+      this.bringForwardBtn.toggle(hasSelection);
+    }
+    if (this.sendBackwardBtn) {
+      this.sendBackwardBtn.toggle(hasSelection);
+    }
+    if (this.sendToBackBtn) {
+      this.sendToBackBtn.toggle(hasSelection);
+    }
+    if (this.lockSelectionBtn) {
+      this.lockSelectionBtn.toggle(hasSelection);
+      this.lockSelectionBtn.toggleClass("is-active", isLocked);
+      setIcon(this.lockSelectionBtn, isLocked ? "unlock" : "lock");
+      this.lockSelectionBtn.setAttribute("title", isLocked ? "Unlock selection" : "Lock selection");
+    }
     if (this.duplicateSelectionBtn) {
       this.duplicateSelectionBtn.toggle(hasSelection);
     }
     if (this.deleteSelectionBtn) {
-      this.deleteSelectionBtn.toggle(hasSelection);
+      this.deleteSelectionBtn.toggle(hasSelection && !isLocked);
     }
   }
 
@@ -1139,12 +1186,31 @@ export class NotePagesToolbar {
 
   syncTextToolbar(formatting: {
     fontSize: number;
+    fontFamily?: string;
     fontWeight: string;
     italic: boolean;
     underline: boolean;
     textAlign: "left" | "center" | "right";
     color: string;
   }): void {
+    if (this.textFontSelect && formatting.fontFamily) {
+      let hasFontOption = false;
+      for (let i = 0; i < this.textFontSelect.options.length; i++) {
+        if (this.textFontSelect.options[i].value === formatting.fontFamily) {
+          hasFontOption = true;
+          break;
+        }
+      }
+      if (!hasFontOption) {
+        const opt = this.textFontSelect.createEl("option", {
+          value: formatting.fontFamily,
+          text: formatting.fontFamily.split(",")[0].replace(/^["']|["']$/g, "")
+        });
+        opt.selected = true;
+      } else {
+        this.textFontSelect.value = formatting.fontFamily;
+      }
+    }
     if (this.textSizeSelect) {
       let hasOption = false;
       for (let i = 0; i < this.textSizeSelect.options.length; i++) {

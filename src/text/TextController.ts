@@ -1,8 +1,10 @@
 import { PageData, TextObject } from "../types";
 import { tokenizeText } from "./TextTokenizer";
+import { computePageCssZIndexMap, getNextPageZIndex } from "../model/LayerOrder";
 
 export interface TextFormattingOptions {
   fontSize?: number;
+  fontFamily?: string;
   fontWeight?: string;
   italic?: boolean;
   underline?: boolean;
@@ -19,6 +21,7 @@ export interface TextControllerCallbacks {
   onWikilinkHover?: (linkTarget: string, targetEl: HTMLElement, event: MouseEvent) => void;
   onActiveFormattingChanged?: (formatting: {
     fontSize: number;
+    fontFamily: string;
     fontWeight: string;
     italic: boolean;
     underline: boolean;
@@ -66,6 +69,38 @@ export class TextController {
     return this.activeEditorContainer;
   }
 
+  getActiveEditSnapshot(): { pageId: string; text: TextObject; isNew: boolean } | null {
+    if (!this.activeTextarea || !this.activeText || !this.activePage) {
+      return null;
+    }
+    const margin = 10;
+    const maxAllowedW = Math.max(60, this.activePage.dimensions.width - margin - this.activeText.x);
+    const maxAllowedH = Math.max(30, this.activePage.dimensions.height - margin - this.activeText.y);
+    const currentW = this.activeTextarea.offsetWidth > 0
+      ? Math.min(maxAllowedW, this.activeTextarea.offsetWidth)
+      : this.activeText.width;
+    const currentH = Math.max(this.activeTextarea.offsetHeight, this.activeTextarea.scrollHeight) > 0
+      ? Math.min(maxAllowedH, Math.max(this.activeTextarea.offsetHeight, this.activeTextarea.scrollHeight))
+      : this.activeText.height;
+    const snapshot: TextObject = {
+      ...this.activeText,
+      content: this.activeTextarea.value.trim(),
+      width: currentW,
+      height: currentH,
+      bounds: {
+        minX: this.activeText.x,
+        minY: this.activeText.y,
+        maxX: this.activeText.x + currentW,
+        maxY: this.activeText.y + currentH
+      }
+    };
+    return {
+      pageId: this.activePage.id,
+      text: snapshot,
+      isNew: this.isNewText
+    };
+  }
+
   updateActiveFormatting(options: TextFormattingOptions): void {
     if (!this.activeText || !this.activeTextarea) {
       return;
@@ -74,6 +109,10 @@ export class TextController {
     if (options.fontSize !== undefined) {
       this.activeText.fontSize = options.fontSize;
       styles.fontSize = `${options.fontSize}px`;
+    }
+    if (options.fontFamily !== undefined) {
+      this.activeText.fontFamily = options.fontFamily;
+      styles.fontFamily = options.fontFamily;
     }
     if (options.fontWeight !== undefined) {
       this.activeText.fontWeight = options.fontWeight;
@@ -108,6 +147,7 @@ export class TextController {
     }
     this.callbacks.onActiveFormattingChanged?.({
       fontSize: this.activeText.fontSize,
+      fontFamily: this.activeText.fontFamily || "Inter, sans-serif",
       fontWeight: this.activeText.fontWeight,
       italic: !!this.activeText.italic,
       underline: !!this.activeText.underline,
@@ -203,6 +243,9 @@ export class TextController {
     initialHeight?: number,
     defaultOptions?: TextFormattingOptions
   ): void {
+    if (textObj?.locked) {
+      return;
+    }
     this.commitActiveEdit();
 
     this.activePage = page;
@@ -239,12 +282,13 @@ export class TextController {
         height,
         content: "",
         fontSize: defaultOptions?.fontSize ?? 16,
-        fontFamily: "Inter, sans-serif",
+        fontFamily: defaultOptions?.fontFamily ?? "Inter, sans-serif",
         fontWeight: defaultOptions?.fontWeight ?? "normal",
         color: defaultOptions?.color ?? "#1e293b",
         textAlign: defaultOptions?.textAlign ?? "left",
         italic: defaultOptions?.italic ?? false,
         underline: defaultOptions?.underline ?? false,
+        zIndex: getNextPageZIndex(page),
         bounds: {
           minX: clampedX,
           minY: clampedY,
@@ -441,6 +485,7 @@ export class TextController {
         activeTool === "lasso");
 
     const margin = 10;
+    const cssZIndexMap = computePageCssZIndexMap(page);
     page.texts.forEach(t => {
       const box = layer.createDiv({ cls: "notepages-text-box" });
       box.dataset.textId = t.id;
@@ -453,6 +498,9 @@ export class TextController {
       }
       if (isDrawingTool) {
         box.addClass("is-drawing");
+      }
+      if (t.locked) {
+        box.addClass("is-locked");
       }
 
       box.setCssStyles({
@@ -469,12 +517,16 @@ export class TextController {
         textDecoration: t.underline ? "underline" : "none",
         color: t.color,
         textAlign: t.textAlign,
+        zIndex: String(cssZIndexMap.get(t.id) ?? 10),
         ...(t.isSticky && t.backgroundColor ? { backgroundColor: t.backgroundColor } : {})
       });
 
       this.renderFormattedContent(t.content, box);
 
       box.addEventListener("dblclick", (e: MouseEvent) => {
+        if (t.locked) {
+          return;
+        }
         const curTool = this.callbacks.getActiveTool ? this.callbacks.getActiveTool() : "";
         if (curTool !== "select" && curTool !== "lasso" && curTool !== "text" && curTool !== "sticky") {
           return;
@@ -490,6 +542,9 @@ export class TextController {
       });
 
       box.addEventListener("click", (e: MouseEvent) => {
+        if (t.locked) {
+          return;
+        }
         const curTool = this.callbacks.getActiveTool ? this.callbacks.getActiveTool() : "";
         if ((curTool === "sticky" && t.isSticky) || (curTool === "text" && !t.isSticky)) {
           e.stopPropagation();

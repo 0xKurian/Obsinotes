@@ -45,7 +45,12 @@ export const HOTKEY_ACTION_METADATA: readonly HotkeyActionMetadata[] = [
   { id: "addPage", label: "Add new page", category: "canvas", defaultBinding: { modifiers: [], key: "a" } },
   { id: "toggleOrientation", label: "Toggle page orientation", category: "canvas", defaultBinding: { modifiers: [], key: "r" } },
   { id: "quickRename", label: "Quick rename notebook", category: "canvas", defaultBinding: { modifiers: [], key: "F2" } },
-  { id: "clearSelection", label: "Clear selection / deselect", category: "canvas", defaultBinding: { modifiers: [], key: "Escape" } }
+  { id: "clearSelection", label: "Clear selection / deselect", category: "canvas", defaultBinding: { modifiers: [], key: "Escape" } },
+  { id: "bringToFront", label: "Bring to front", category: "editing", defaultBinding: { modifiers: ["Mod", "Shift"], key: "]" } },
+  { id: "bringForward", label: "Bring forward", category: "editing", defaultBinding: { modifiers: ["Mod"], key: "]" } },
+  { id: "sendBackward", label: "Send backward", category: "editing", defaultBinding: { modifiers: ["Mod"], key: "[" } },
+  { id: "sendToBack", label: "Send to back", category: "editing", defaultBinding: { modifiers: ["Mod", "Shift"], key: "[" } },
+  { id: "toggleLockSelection", label: "Lock / unlock selection", category: "editing", defaultBinding: { modifiers: ["Mod", "Shift"], key: "l" } }
 ];
 
 const METADATA_BY_ID = new Map<HotkeyActionId, HotkeyActionMetadata>(

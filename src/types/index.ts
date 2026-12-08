@@ -37,6 +37,8 @@ export type EraserMode = "stroke" | "precision";
 export type StylusButtonAction = "hold" | "toggle" | "off";
 export type SelectionSubMode = "lasso" | "pan";
 export type PaperTemplateType = "blank" | "ruled" | "grid" | "dotted" | "cornell";
+export type LayerAction = "bringToFront" | "bringForward" | "sendBackward" | "sendToBack";
+export type ShapeFillMode = "none" | "solid" | "translucent";
 
 export interface PenPreset {
   id: string;
@@ -77,7 +79,12 @@ export type HotkeyActionId =
   | "addPage"
   | "toggleOrientation"
   | "quickRename"
-  | "clearSelection";
+  | "clearSelection"
+  | "bringToFront"
+  | "bringForward"
+  | "sendBackward"
+  | "sendToBack"
+  | "toggleLockSelection";
 
 export interface HotkeyBinding {
   modifiers: Modifier[];
@@ -154,6 +161,7 @@ export interface BaseCanvasElement {
   bounds: StrokeBoundingBox;
   zIndex?: number;
   rotation?: number;
+  locked?: boolean;
 }
 
 export interface StrokeObject {
@@ -169,6 +177,7 @@ export interface StrokeObject {
   createdAt: number;
   zIndex?: number;
   rotation?: number;
+  locked?: boolean;
 }
 
 export type ShapeType =
@@ -195,6 +204,7 @@ export interface ShapeObject {
   geometryData: Record<string, number>;
   zIndex?: number;
   rotation?: number;
+  locked?: boolean;
 }
 
 export interface TextObject {
@@ -213,6 +223,7 @@ export interface TextObject {
   bounds?: StrokeBoundingBox;
   zIndex?: number;
   rotation?: number;
+  locked?: boolean;
   italic?: boolean;
   underline?: boolean;
   backgroundColor?: string;
@@ -232,6 +243,7 @@ export interface ImageObject {
   bounds?: StrokeBoundingBox;
   zIndex?: number;
   opacity?: number;
+  locked?: boolean;
 }
 
 export type CanvasElement = StrokeObject | ShapeObject | TextObject | ImageObject;

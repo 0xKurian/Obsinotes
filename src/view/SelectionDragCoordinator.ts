@@ -12,6 +12,7 @@ import { SelectionEngine } from "../selection/SelectionEngine";
 import { StrokeGeometry } from "../ink/StrokeGeometry";
 import { ShapeRecognizer } from "../shape/ShapeRecognizer";
 import { AddElementsCommand, HistoryManager } from "../history/HistoryManager";
+import { getNextPageZIndex } from "../model/LayerOrder";
 
 export interface SelectionDragDelegate {
   getPagesContainerEl(): HTMLElement | undefined;
@@ -45,6 +46,7 @@ export class SelectionDragCoordinator {
   private dragBoxHeight: number = 0;
   private hiddenDragElements: HTMLElement[] = [];
   private pasteCount: number = 0;
+  private clipboardMarker: string | null = null;
   private clipboard: {
     strokes: StrokeObject[];
     shapes: ShapeObject[];
@@ -67,6 +69,10 @@ export class SelectionDragCoordinator {
 
   hasClipboard(): boolean {
     return this.clipboard !== null;
+  }
+
+  getClipboardMarker(): string | null {
+    return this.clipboardMarker;
   }
 
   clearOverlayRef(): void {
@@ -481,6 +487,7 @@ export class SelectionDragCoordinator {
       dy = targetMinY - groupBox.minY;
     }
 
+    let nextZ = getNextPageZIndex(page);
     const clonedStrokes: StrokeObject[] = strokes.map((s) => {
       const newPoints = s.points.map((p) => ({
         ...p,
@@ -490,6 +497,8 @@ export class SelectionDragCoordinator {
       return {
         ...s,
         id: `stroke_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        zIndex: nextZ++,
+        locked: undefined,
         points: newPoints,
         bounds: StrokeGeometry.computeBoundingBox(newPoints, StrokeGeometry.getBoundsPadding(s.tool, s.width))
       };
@@ -526,6 +535,8 @@ export class SelectionDragCoordinator {
       return {
         ...sh,
         id: `shape_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        zIndex: nextZ++,
+        locked: undefined,
         bounds: {
           minX: sh.bounds.minX + dx,
           minY: sh.bounds.minY + dy,
@@ -542,6 +553,8 @@ export class SelectionDragCoordinator {
       return {
         ...t,
         id: `text_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        zIndex: nextZ++,
+        locked: undefined,
         x: newX,
         y: newY,
         bounds: {
@@ -559,6 +572,8 @@ export class SelectionDragCoordinator {
       return {
         ...img,
         id: `img_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        zIndex: nextZ++,
+        locked: undefined,
         x: newX,
         y: newY,
         bounds: {
@@ -680,6 +695,10 @@ export class SelectionDragCoordinator {
       }))
     };
     this.pasteCount = 0;
+    this.clipboardMarker = `notepages-selection:${Date.now()}`;
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      void navigator.clipboard.writeText(this.clipboardMarker).catch(() => {});
+    }
     new Notice("Selection copied");
   }
 

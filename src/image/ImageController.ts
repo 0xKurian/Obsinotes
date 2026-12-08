@@ -1,5 +1,6 @@
 import type { App } from "obsidian";
 import { ImageObject, PageData } from "../types";
+import { computePageCssZIndexMap } from "../model/LayerOrder";
 
 export interface ImageControllerCallbacks {
   onImageAdded: (page: PageData, image: ImageObject) => void;
@@ -114,11 +115,15 @@ export class ImageController {
         activeTool === "sticky" ||
         activeTool === "lasso");
 
+    const cssZIndexMap = computePageCssZIndexMap(page);
     page.images.forEach((img) => {
       const isSelected = this.selectedImageId === img.id;
       const frame = createDiv({
         cls: isSelected ? "notepages-image-frame is-selected" : "notepages-image-frame"
       });
+      if (img.locked) {
+        frame.addClass("is-locked");
+      }
       frame.dataset.imageId = img.id;
       frame.setCssStyles({
         left: `${img.x}px`,
@@ -126,6 +131,7 @@ export class ImageController {
         width: `${img.width}px`,
         height: `${img.height}px`,
         pointerEvents: isDrawingTool ? "none" : "auto",
+        zIndex: String(cssZIndexMap.get(img.id) ?? 10),
         transform: img.rotation ? `rotate(${img.rotation}deg)` : undefined,
         opacity: typeof img.opacity === "number" ? String(img.opacity) : undefined
       });
@@ -140,7 +146,7 @@ export class ImageController {
       });
       imgEl.src = getResourcePath(img.vaultPath);
 
-      if (isSelected && !isDrawingTool) {
+      if (isSelected && !isDrawingTool && !img.locked) {
         const handles: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
         handles.forEach((pos) => {
           const handle = frame.createDiv({
@@ -167,6 +173,15 @@ export class ImageController {
 
       frame.addEventListener("pointerdown", (e: PointerEvent) => {
         if (isDrawingTool || e.button !== 0) {
+          return;
+        }
+
+        if (img.locked) {
+          e.stopPropagation();
+          if (this.selectedImageId !== img.id) {
+            this.selectedImageId = img.id;
+            this.renderPageImages(page, pageEl, getResourcePath);
+          }
           return;
         }
 

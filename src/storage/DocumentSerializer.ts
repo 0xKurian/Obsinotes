@@ -316,6 +316,7 @@ export class DocumentSerializer {
 
     const boundsErrors = this.validateBounds(s.bounds, prefix);
     errors.push(...boundsErrors);
+    errors.push(...this.validateCommonElementProps(s, prefix));
 
     return errors;
   }
@@ -367,7 +368,19 @@ export class DocumentSerializer {
 
     const boundsErrors = this.validateBounds(sh.bounds, prefix);
     errors.push(...boundsErrors);
+    errors.push(...this.validateCommonElementProps(sh, prefix));
 
+    return errors;
+  }
+
+  private static validateCommonElementProps(el: Record<string, unknown>, prefix: string): string[] {
+    const errors: string[] = [];
+    if (el.zIndex !== undefined && (typeof el.zIndex !== "number" || !Number.isFinite(el.zIndex))) {
+      errors.push(`${prefix}.zIndex must be a finite number`);
+    }
+    if (el.locked !== undefined && typeof el.locked !== "boolean") {
+      errors.push(`${prefix}.locked must be a boolean`);
+    }
     return errors;
   }
 
@@ -429,6 +442,7 @@ export class DocumentSerializer {
     if (!validAligns.includes(String(t.textAlign))) {
       errors.push(`${prefix}.textAlign must be 'left', 'center', or 'right'`);
     }
+    errors.push(...this.validateCommonElementProps(t, prefix));
 
     return errors;
   }
@@ -460,6 +474,7 @@ export class DocumentSerializer {
     if (typeof img.height !== "number" || !Number.isFinite(img.height) || img.height <= 0) {
       errors.push(`${prefix}.height must be a positive number`);
     }
+    errors.push(...this.validateCommonElementProps(img, prefix));
 
     return errors;
   }

@@ -1,5 +1,6 @@
 import { App, Menu, Notice } from "obsidian";
 import {
+  LayerAction,
   PageData,
   SelectionSubMode,
   ShapeObject,
@@ -7,17 +8,24 @@ import {
   StylusButtonAction,
   ToolType
 } from "../types";
+import { getNextPageZIndex } from "../model/LayerOrder";
 import { InkingController } from "../ink/InkingController";
 import { SelectionController } from "../selection/SelectionController";
 import { SelectionEngine } from "../selection/SelectionEngine";
 import { TextController, TextFormattingOptions } from "../text/TextController";
 import { ImageController } from "../image/ImageController";
 import { StylusButtonState, StylusPointerSnapshot } from "../ink/StylusButtonHelper";
-import { AddImageCommand, AddShapeCommand, HistoryManager } from "../history/HistoryManager";
+import { AddImageCommand, AddShapeCommand, AddTextCommand, HistoryManager } from "../history/HistoryManager";
 import { PageCanvasHost } from "./PageCanvasHost";
 import { ViewportZoomController } from "./ViewportZoomController";
 import { SelectionDragCoordinator } from "./SelectionDragCoordinator";
 import { RulerOverlayController } from "../ink/RulerOverlayController";
+import {
+  createPastedImageObject,
+  createPastedTextObject,
+  extractWikilinkTarget,
+  isImageExtension
+} from "./ClipboardPasteHelper";
 
 export interface GestureInputDelegate {
   app: App;
@@ -58,6 +66,8 @@ export interface GestureInputDelegate {
   setActiveTool(tool: ToolType, commitPendingText?: boolean): void;
   onUndo(): void;
   onRedo(): void;
+  reorderActiveSelection?: (action: LayerAction) => void;
+  toggleLockActiveSelection?: () => boolean;
   handleMutation(page: PageData): void;
   insertTextBox(targetPageId?: string, clientX?: number, clientY?: number): void;
   insertStickyNote(targetPageId?: string, clientX?: number, clientY?: number): void;
@@ -128,6 +138,7 @@ export class GestureInputRouter {
   private dragCreatePageFrame: HTMLElement | null = null;
   private recoveredEraserPointerId: number | null = null;
   private pageAbortControllers: Map<string, AbortController> = new Map();
+  private lastPointerLocation: { pageNumber: number; x: number; y: number } | null = null;
 
   constructor(delegate: GestureInputDelegate) {
     this.delegate = delegate;
@@ -266,6 +277,7 @@ export class GestureInputRouter {
         if (textController.isEditing()) {
           textController.commitActiveEdit();
         }
+        this.focusRootContainerIfIdle(rootContainerEl, e.target as HTMLElement | null);
         const inking = this.delegate.getInkingController();
         if (
           this.isPanTrigger(e) ||
@@ -593,66 +605,291 @@ export class GestureInputRouter {
       );
     }
 
-    this.delegate.registerDomEvent(rootContainerEl, "paste", async (e: ClipboardEvent) => {
+    this.delegate.registerWindowDomEvent("paste", async (e: ClipboardEvent) => {
+      if (this.delegate.isViewActive && !this.delegate.isViewActive()) {
+        return;
+      }
       if (this.delegate.getTextController().isEditing()) {
         return;
       }
-      const items = e.clipboardData?.items;
-      if (!items) {
+      const activeEl = typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+      const activeTag = activeEl?.tagName?.toLowerCase();
+      if (
+        activeTag === "input" ||
+        activeTag === "textarea" ||
+        activeTag === "select" ||
+        activeEl?.isContentEditable
+      ) {
         return;
       }
+      const handled = await this.handleClipboardDataPaste(e.clipboardData);
+      if (handled) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  private focusRootContainerIfIdle(rootContainerEl: HTMLElement, targetEl: HTMLElement | null): void {
+    if (this.delegate.getTextController().isEditing()) {
+      return;
+    }
+    const tag = targetEl?.tagName?.toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || targetEl?.isContentEditable) {
+      return;
+    }
+    if (typeof rootContainerEl.focus === "function") {
+      rootContainerEl.focus({ preventScroll: true });
+    }
+  }
+
+  private resolvePasteTarget(
+    clientX?: number,
+    clientY?: number
+  ): { page: PageData; x: number; y: number } | null {
+    if (typeof clientX === "number" && typeof clientY === "number") {
+      const target = this.getTargetPageForClientPoint(clientX, clientY);
+      if (target) {
+        return {
+          page: target.page,
+          x: target.pointOnPage.x,
+          y: target.pointOnPage.y
+        };
+      }
+    }
+    const currentNum = this.delegate.getCurrentPageNumber();
+    const currentPage = this.delegate.getPageByNumber(currentNum);
+    if (!currentPage) {
+      return null;
+    }
+    if (this.lastPointerLocation && this.lastPointerLocation.pageNumber === currentNum) {
+      return {
+        page: currentPage,
+        x: this.lastPointerLocation.x,
+        y: this.lastPointerLocation.y
+      };
+    }
+    return {
+      page: currentPage,
+      x: Math.round(currentPage.dimensions.width / 2),
+      y: Math.round(currentPage.dimensions.height / 2)
+    };
+  }
+
+  private async insertPastedImageBlob(
+    blob: Blob,
+    page: PageData,
+    targetX: number,
+    targetY: number
+  ): Promise<void> {
+    const imageController = this.delegate.getImageController();
+    const savedPath = await imageController.saveBlobToVault(
+      blob,
+      "pasted_image",
+      this.delegate.getFilePath()
+    );
+    const resourceUrl = this.delegate.resolveResourcePath(savedPath);
+    const naturalDims = await ImageController.getImageNaturalDimensions(resourceUrl);
+    const fittedDims = ImageController.calculateFittedDimensions(
+      naturalDims.width,
+      naturalDims.height,
+      Math.min(450, page.dimensions.width - 60),
+      Math.min(450, page.dimensions.height - 60)
+    );
+    const imgObj = createPastedImageObject(
+      page,
+      savedPath,
+      fittedDims.width,
+      fittedDims.height,
+      targetX,
+      targetY
+    );
+    this.delegate.getHistoryManager().execute(
+      new AddImageCommand(page, imgObj, () => {
+        this.delegate.handleMutation(page);
+        const frameEl = this.delegate.getCanvasHost().getPageFrame(page.pageNumber);
+        if (frameEl) {
+          imageController.renderPageImages(page, frameEl, (p) => this.delegate.resolveResourcePath(p));
+        }
+      })
+    );
+    new Notice("Pasted image into notebook");
+  }
+
+  private async insertPastedPlainText(
+    rawText: string,
+    page: PageData,
+    targetX: number,
+    targetY: number
+  ): Promise<boolean> {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      return false;
+    }
+    const wikilinkTarget = extractWikilinkTarget(trimmed);
+    if (wikilinkTarget) {
+      const linkedFile = this.delegate.app.metadataCache.getFirstLinkpathDest(
+        wikilinkTarget,
+        this.delegate.getFilePath()
+      );
+      if (linkedFile) {
+        const ext = linkedFile.extension.toLowerCase();
+        if (ext === "pdf") {
+          await this.delegate.promptAndImportVaultPdf(linkedFile, false, page.pageNumber);
+          return true;
+        }
+        if (isImageExtension(ext)) {
+          const imageController = this.delegate.getImageController();
+          const resourceUrl = this.delegate.resolveResourcePath(linkedFile.path);
+          const naturalDims = await ImageController.getImageNaturalDimensions(resourceUrl);
+          const fittedDims = ImageController.calculateFittedDimensions(
+            naturalDims.width,
+            naturalDims.height,
+            Math.min(450, page.dimensions.width - 60),
+            Math.min(450, page.dimensions.height - 60)
+          );
+          const imgObj = createPastedImageObject(
+            page,
+            linkedFile.path,
+            fittedDims.width,
+            fittedDims.height,
+            targetX,
+            targetY
+          );
+          this.delegate.getHistoryManager().execute(
+            new AddImageCommand(page, imgObj, () => {
+              this.delegate.handleMutation(page);
+              const frameEl = this.delegate.getCanvasHost().getPageFrame(page.pageNumber);
+              if (frameEl) {
+                imageController.renderPageImages(page, frameEl, (p) => this.delegate.resolveResourcePath(p));
+              }
+            })
+          );
+          new Notice(`Inserted image: ${linkedFile.name}`);
+          return true;
+        }
+      }
+    }
+
+    const opts = this.delegate.getCurrentTextOptions();
+    const isDarkPaper = this.delegate.isDarkColor(page.template.backgroundColor);
+    const baseColor = opts.color || "#1e293b";
+    const resolvedColor = baseColor === "#1e293b" && isDarkPaper ? "#f8fafc" : baseColor;
+    const textObj = createPastedTextObject(page, rawText, targetX, targetY, {
+      fontSize: opts.fontSize ?? 16,
+      fontFamily: (opts as { fontFamily?: string }).fontFamily || "Inter, sans-serif",
+      fontWeight: opts.fontWeight ?? "normal",
+      italic: opts.italic,
+      underline: opts.underline,
+      textAlign: opts.textAlign ?? "left",
+      color: resolvedColor
+    });
+    const textController = this.delegate.getTextController();
+    this.delegate.getHistoryManager().execute(
+      new AddTextCommand(page, textObj, () => {
+        this.delegate.handleMutation(page);
+        const frameEl = this.delegate.getCanvasHost().getPageFrame(page.pageNumber);
+        if (frameEl) {
+          textController.renderPageTexts(page, frameEl);
+        }
+      })
+    );
+    new Notice("Pasted text into notebook");
+    return true;
+  }
+
+  async handleClipboardDataPaste(
+    data: DataTransfer | null,
+    clientX?: number,
+    clientY?: number
+  ): Promise<boolean> {
+    const target = this.resolvePasteTarget(clientX, clientY);
+    if (!target) {
+      return false;
+    }
+
+    const items = data?.items;
+    if (items) {
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         if (item.type.startsWith("image/")) {
           const file = item.getAsFile();
-          const currentPage = this.delegate.getPageByNumber(this.delegate.getCurrentPageNumber());
-          if (file && currentPage) {
-            e.preventDefault();
-            const imageController = this.delegate.getImageController();
-            const savedPath = await imageController.saveBlobToVault(
-              file,
-              "pasted_image",
-              this.delegate.getFilePath()
-            );
-            const resourceUrl = this.delegate.resolveResourcePath(savedPath);
-            const naturalDims = await ImageController.getImageNaturalDimensions(resourceUrl);
-            const fittedDims = ImageController.calculateFittedDimensions(
-              naturalDims.width,
-              naturalDims.height,
-              Math.min(450, currentPage.dimensions.width - 80),
-              Math.min(450, currentPage.dimensions.height - 80)
-            );
-            const posX = Math.max(20, Math.round((currentPage.dimensions.width - fittedDims.width) / 2));
-            const posY = Math.max(50, Math.round((currentPage.dimensions.height - fittedDims.height) / 2));
-            const imgObj = imageController.createImageObject(
-              savedPath,
-              posX,
-              posY,
-              fittedDims.width,
-              fittedDims.height
-            );
-            this.delegate.getHistoryManager().execute(
-              new AddImageCommand(currentPage, imgObj, () => {
-                this.delegate.handleMutation(currentPage);
-                const frameEl = this.delegate.getCanvasHost().getPageFrame(currentPage.pageNumber);
-                if (frameEl) {
-                  imageController.renderPageImages(currentPage, frameEl, (p) => this.delegate.resolveResourcePath(p));
-                }
-              })
-            );
-            new Notice("Pasted image into notebook");
+          if (file) {
+            await this.insertPastedImageBlob(file, target.page, target.x, target.y);
+            return true;
           }
-          break;
         } else if (item.type === "application/pdf") {
           const file = item.getAsFile();
           if (file) {
-            e.preventDefault();
-            await this.delegate.promptAndImportLocalPdf(file);
-            break;
+            await this.delegate.promptAndImportLocalPdf(file, false, target.page.pageNumber);
+            return true;
           }
         }
       }
-    });
+    }
+
+    const plainText = data?.getData("text/plain") || "";
+    const dragCoord = this.delegate.getDragCoordinator();
+    const marker = dragCoord.getClipboardMarker();
+    if (marker && plainText === marker && dragCoord.hasClipboard()) {
+      dragCoord.pasteSelection();
+      return true;
+    }
+
+    if (plainText.trim().length > 0) {
+      return await this.insertPastedPlainText(plainText, target.page, target.x, target.y);
+    }
+
+    if (dragCoord.hasClipboard()) {
+      dragCoord.pasteSelection();
+      return true;
+    }
+    return false;
+  }
+
+  private async pasteFromNavigatorClipboard(clientX: number, clientY: number): Promise<void> {
+    const target = this.resolvePasteTarget(clientX, clientY);
+    const dragCoord = this.delegate.getDragCoordinator();
+
+    if (target && typeof navigator !== "undefined" && navigator.clipboard) {
+      if (typeof navigator.clipboard.read === "function") {
+        try {
+          const clipItems = await navigator.clipboard.read();
+          for (const clipItem of clipItems) {
+            const imageType = clipItem.types.find((t) => t.startsWith("image/"));
+            if (imageType) {
+              const blob = await clipItem.getType(imageType);
+              await this.insertPastedImageBlob(blob, target.page, target.x, target.y);
+              return;
+            }
+          }
+        } catch {
+          void 0;
+        }
+      }
+
+      if (typeof navigator.clipboard.readText === "function") {
+        try {
+          const text = await navigator.clipboard.readText();
+          const marker = dragCoord.getClipboardMarker();
+          if (marker && text === marker && dragCoord.hasClipboard()) {
+            dragCoord.pasteSelection();
+            return;
+          }
+          if (text && text.trim().length > 0) {
+            await this.insertPastedPlainText(text, target.page, target.x, target.y);
+            return;
+          }
+        } catch {
+          void 0;
+        }
+      }
+    }
+
+    if (dragCoord.hasClipboard()) {
+      dragCoord.pasteSelection();
+      return;
+    }
+    new Notice("Clipboard is empty or inaccessible");
   }
 
   bindPageInteractionEvents(
@@ -734,6 +971,7 @@ export class GestureInputRouter {
             fittedDims.width,
             fittedDims.height
           );
+          imgObj.zIndex = getNextPageZIndex(page);
           this.delegate.getHistoryManager().execute(
             new AddImageCommand(page, imgObj, () => {
               this.delegate.handleMutation(page);
@@ -902,6 +1140,11 @@ export class GestureInputRouter {
       const scaleY = page.dimensions.height / rect.height;
       const pageX = (e.clientX - rect.left) * scaleX;
       const pageY = (e.clientY - rect.top) * scaleY;
+      this.lastPointerLocation = { pageNumber: page.pageNumber, x: pageX, y: pageY };
+      const rootEl = this.delegate.getRootContainerEl();
+      if (rootEl) {
+        this.focusRootContainerIfIdle(rootEl, e.target as HTMLElement | null);
+      }
 
       if (textController.isEditing()) {
         textController.commitActiveEdit();
@@ -1056,6 +1299,11 @@ export class GestureInputRouter {
       }
       const scaleX = page.dimensions.width / rect.width;
       const scaleY = page.dimensions.height / rect.height;
+      this.lastPointerLocation = {
+        pageNumber: page.pageNumber,
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY
+      };
       const canvasHost = this.delegate.getCanvasHost();
 
       if (this.isDraggingTextRect && this.dragTextCanvas === activeCanvas) {
@@ -1306,16 +1554,33 @@ export class GestureInputRouter {
       const scaleY = page.dimensions.height / rect.height;
       const pageX = (e.clientX - rect.left) * scaleX;
       const pageY = (e.clientY - rect.top) * scaleY;
-      const hit = SelectionEngine.hitTestSingleElement([], [], pageX, pageY, 8, page.texts, []);
+      this.lastPointerLocation = { pageNumber: page.pageNumber, x: pageX, y: pageY };
+      const rootEl = this.delegate.getRootContainerEl();
+      if (rootEl) {
+        this.focusRootContainerIfIdle(rootEl, e.target as HTMLElement | null);
+      }
+      const hit = SelectionEngine.hitTestSingleElement(
+        page.strokes,
+        page.shapes,
+        pageX,
+        pageY,
+        8,
+        page.texts,
+        page.images
+      );
       const textController = this.delegate.getTextController();
 
       if (hit?.text) {
+        if (hit.text.locked) {
+          return;
+        }
         if (
           tool === "select" ||
           tool === "lasso" ||
           (tool === "text" && !hit.text.isSticky) ||
           (tool === "sticky" && hit.text.isSticky)
         ) {
+          this.delegate.getSelectionController().clearSelection(activeCanvas);
           textController.startEditing(page, pageFrame, hit.text);
         }
       } else if (tool === "sticky") {
@@ -1337,7 +1602,7 @@ export class GestureInputRouter {
             backgroundColor: this.delegate.getCurrentStickyColor()
           }
         );
-      } else {
+      } else if (tool === "text") {
         const defaultW = 220;
         const defaultH = 60;
         const margin = 10;
@@ -1490,6 +1755,7 @@ export class GestureInputRouter {
       strokeWidth: inking.currentWidth,
       fillColor: this.delegate.isShapeFillEnabled() ? this.delegate.getShapeFillColor() : undefined,
       strokePattern: inking.currentStrokePattern !== "solid" ? inking.currentStrokePattern : undefined,
+      zIndex: getNextPageZIndex(page),
       bounds: {
         minX: x,
         minY: y,
@@ -1547,6 +1813,7 @@ export class GestureInputRouter {
       color: inking.currentColor,
       strokeWidth: inking.currentWidth,
       strokePattern: inking.currentStrokePattern !== "solid" ? inking.currentStrokePattern : undefined,
+      zIndex: getNextPageZIndex(page),
       bounds: {
         minX: Math.min(startX, endX) - padding,
         minY: Math.min(startY, endY) - padding,
@@ -1575,14 +1842,67 @@ export class GestureInputRouter {
 
     const selectionController = this.delegate.getSelectionController();
     if (selectionController.hasSelection()) {
+      const isLocked = selectionController.isSelectionLocked();
       menu.addItem((item) => {
         item
-          .setTitle("Delete selected")
-          .setIcon("trash")
+          .setTitle("Copy selection")
+          .setIcon("copy")
           .onClick(() => {
-            this.delegate.getDragCoordinator().deleteActiveSelection();
+            this.delegate.getDragCoordinator().copySelection();
           });
       });
+      menu.addItem((item) => {
+        item
+          .setTitle(isLocked ? "Unlock selection" : "Lock selection")
+          .setIcon(isLocked ? "unlock" : "lock")
+          .onClick(() => {
+            this.delegate.toggleLockActiveSelection?.();
+          });
+      });
+      menu.addSeparator();
+      menu.addItem((item) => {
+        item
+          .setTitle("Bring to front")
+          .setIcon("chevrons-up")
+          .onClick(() => {
+            this.delegate.reorderActiveSelection?.("bringToFront");
+          });
+      });
+      menu.addItem((item) => {
+        item
+          .setTitle("Bring forward")
+          .setIcon("chevron-up")
+          .onClick(() => {
+            this.delegate.reorderActiveSelection?.("bringForward");
+          });
+      });
+      menu.addItem((item) => {
+        item
+          .setTitle("Send backward")
+          .setIcon("chevron-down")
+          .onClick(() => {
+            this.delegate.reorderActiveSelection?.("sendBackward");
+          });
+      });
+      menu.addItem((item) => {
+        item
+          .setTitle("Send to back")
+          .setIcon("chevrons-down")
+          .onClick(() => {
+            this.delegate.reorderActiveSelection?.("sendToBack");
+          });
+      });
+      menu.addSeparator();
+      if (!isLocked) {
+        menu.addItem((item) => {
+          item
+            .setTitle("Delete selected")
+            .setIcon("trash")
+            .onClick(() => {
+              this.delegate.getDragCoordinator().deleteActiveSelection();
+            });
+        });
+      }
       menu.addItem((item) => {
         item
           .setTitle("Clear selection")
@@ -1593,6 +1913,15 @@ export class GestureInputRouter {
       });
       menu.addSeparator();
     }
+
+    menu.addItem((item) => {
+      item
+        .setTitle("Paste")
+        .setIcon("clipboard-paste")
+        .onClick(() => {
+          void this.pasteFromNavigatorClipboard(clientX, clientY);
+        });
+    });
 
     menu.addItem((item) => {
       item

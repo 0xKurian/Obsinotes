@@ -14,6 +14,7 @@ import { ShapeRecognizer } from "../shape/ShapeRecognizer";
 import { PerformanceMonitor } from "../performance/PerformanceMonitor";
 import { PageSpatialIndex } from "../geometry/PageSpatialIndex";
 import { PageBackingCache } from "../performance/PageBackingCache";
+import { getOrderedCanvasItems } from "../model/LayerOrder";
 
 export interface CoalescedPointInput {
   x: number;
@@ -855,6 +856,18 @@ export class InkingController {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, dimensions.width, dimensions.height);
+
+    const ordered = getOrderedCanvasItems(strokes, shapes);
+    if (ordered) {
+      for (const entry of ordered) {
+        if (entry.kind === "stroke") {
+          StrokeGeometry.renderStroke(ctx, entry.item);
+        } else {
+          ShapeRecognizer.renderShape(ctx, entry.item);
+        }
+      }
+      return;
+    }
 
     for (const stroke of strokes) {
       if (stroke.tool === "highlighter") {

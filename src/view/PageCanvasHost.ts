@@ -8,6 +8,7 @@ import { PerformanceMonitor } from "../performance/PerformanceMonitor";
 import { PageBackingCache } from "../performance/PageBackingCache";
 import { TessellationScheduler } from "../performance/TessellationScheduler";
 import { ShapeRecognizer } from "../shape/ShapeRecognizer";
+import { partitionCanvasAndDomRuns } from "../model/LayerOrder";
 
 export interface PageCanvasHostDelegate {
   getPage(pageId: string): PageData | undefined;
@@ -27,6 +28,7 @@ export class PageCanvasHost {
   private delegate: PageCanvasHostDelegate;
   readonly pageElements: Map<number, HTMLElement> = new Map();
   readonly committedCanvasMap: Map<string, HTMLCanvasElement> = new Map();
+  readonly committedSliceCanvasMap: Map<string, HTMLCanvasElement[]> = new Map();
   readonly activeCanvasMap: Map<string, HTMLCanvasElement> = new Map();
   readonly templateCanvasMap: Map<string, HTMLCanvasElement> = new Map();
   private readonly backingCache: PageBackingCache = new PageBackingCache();
@@ -50,6 +52,11 @@ export class PageCanvasHost {
     return this.committedCanvasMap.get(pageId);
   }
 
+  hasMultipleCanvasSlices(pageId: string): boolean {
+    const slices = this.committedSliceCanvasMap.get(pageId);
+    return Boolean(slices && slices.length > 0);
+  }
+
   getActiveCanvas(pageId: string): HTMLCanvasElement | undefined {
     return this.activeCanvasMap.get(pageId);
   }
@@ -66,6 +73,12 @@ export class PageCanvasHost {
       c.width = 0;
       c.height = 0;
     }
+    for (const slices of this.committedSliceCanvasMap.values()) {
+      for (const c of slices) {
+        c.width = 0;
+        c.height = 0;
+      }
+    }
     for (const c of this.activeCanvasMap.values()) {
       c.width = 0;
       c.height = 0;
@@ -75,6 +88,7 @@ export class PageCanvasHost {
       c.height = 0;
     }
     this.committedCanvasMap.clear();
+    this.committedSliceCanvasMap.clear();
     this.activeCanvasMap.clear();
     this.templateCanvasMap.clear();
   }
@@ -86,6 +100,16 @@ export class PageCanvasHost {
       committedCanvas.width = 0;
       committedCanvas.height = 0;
       this.committedCanvasMap.delete(pageId);
+    }
+
+    const slices = this.committedSliceCanvasMap.get(pageId);
+    if (slices) {
+      for (const slice of slices) {
+        slice.width = 0;
+        slice.height = 0;
+        slice.remove();
+      }
+      this.committedSliceCanvasMap.delete(pageId);
     }
 
     const activeCanvas = this.activeCanvasMap.get(pageId);
@@ -137,14 +161,105 @@ export class PageCanvasHost {
 
     const visibleStrokes = page.strokes.filter((s) => !selectedStrokeIds.has(s.id));
     const visibleShapes = page.shapes.filter((sh) => !selectedShapeIds.has(sh.id));
+    const { canvasRuns, domCssZIndexMap } = partitionCanvasAndDomRuns(
+      page,
+      selectedStrokeIds,
+      selectedShapeIds
+    );
 
+    const frameEl = this.getPageFrame(page.pageNumber);
+    if (frameEl) {
+      const textBoxes = frameEl.querySelectorAll<HTMLElement>(".notepages-text-box");
+      textBoxes.forEach((box) => {
+        const id = box.dataset.textId;
+        if (id && domCssZIndexMap.has(id)) {
+          box.style.zIndex = String(domCssZIndexMap.get(id));
+        }
+      });
+      const imageFrames = frameEl.querySelectorAll<HTMLElement>(".notepages-image-frame");
+      imageFrames.forEach((imgFrame) => {
+        const id = imgFrame.dataset.imageId;
+        if (id && domCssZIndexMap.has(id)) {
+          imgFrame.style.zIndex = String(domCssZIndexMap.get(id));
+        }
+      });
+    }
+
+    const existingSlices = this.committedSliceCanvasMap.get(pageId) ?? [];
+
+    if (canvasRuns.length <= 1) {
+      if (existingSlices.length > 0) {
+        for (const slice of existingSlices) {
+          slice.width = 0;
+          slice.height = 0;
+          slice.remove();
+        }
+        this.committedSliceCanvasMap.delete(pageId);
+      }
+      const primaryZ = canvasRuns.length === 1 ? canvasRuns[0].zIndex : 10;
+      if (canvas.style) {
+        canvas.style.zIndex = String(primaryZ);
+      }
+      this.delegate.getInkingController().redrawCommittedStrokes(
+        canvas,
+        page.dimensions,
+        visibleStrokes,
+        visibleShapes,
+        pageId
+      );
+      return;
+    }
+
+    const primaryRun = canvasRuns[0];
+    if (canvas.style) {
+      canvas.style.zIndex = String(primaryRun.zIndex);
+    }
     this.delegate.getInkingController().redrawCommittedStrokes(
       canvas,
       page.dimensions,
-      visibleStrokes,
-      visibleShapes,
+      primaryRun.strokes,
+      primaryRun.shapes,
       pageId
     );
+
+    if (!frameEl) {
+      return;
+    }
+
+    const neededSliceCount = canvasRuns.length - 1;
+    const nextSlices: HTMLCanvasElement[] = [];
+
+    for (let i = 0; i < neededSliceCount; i++) {
+      const run = canvasRuns[i + 1];
+      let sliceCanvas = existingSlices[i];
+      if (!sliceCanvas) {
+        sliceCanvas = frameEl.createEl("canvas", {
+          cls: "notepages-page-layer notepages-committed-layer notepages-committed-slice"
+        });
+      }
+      sliceCanvas.dataset.pageWidth = String(page.dimensions.width);
+      sliceCanvas.dataset.pageHeight = String(page.dimensions.height);
+      if (sliceCanvas.width !== canvas.width || sliceCanvas.height !== canvas.height) {
+        sliceCanvas.width = canvas.width;
+        sliceCanvas.height = canvas.height;
+      }
+      sliceCanvas.style.zIndex = String(run.zIndex);
+      this.delegate.getInkingController().redrawCommittedStrokes(
+        sliceCanvas,
+        page.dimensions,
+        run.strokes,
+        run.shapes
+      );
+      nextSlices.push(sliceCanvas);
+    }
+
+    for (let i = neededSliceCount; i < existingSlices.length; i++) {
+      existingSlices[i].width = 0;
+      existingSlices[i].height = 0;
+      existingSlices[i].remove();
+    }
+
+    this.committedSliceCanvasMap.set(pageId, nextSlices);
   }
 
   ensurePageCanvasesMounted(pageNumber: number): void {
@@ -241,6 +356,16 @@ export class PageCanvasHost {
     if (committedCanvas && committedCanvas.width > 0) {
       committedCanvas.width = 0;
       committedCanvas.height = 0;
+    }
+
+    const slices = this.committedSliceCanvasMap.get(page.id);
+    if (slices) {
+      for (const slice of slices) {
+        slice.width = 0;
+        slice.height = 0;
+        slice.remove();
+      }
+      this.committedSliceCanvasMap.delete(page.id);
     }
 
     const templateCanvas = this.templateCanvasMap.get(page.id);

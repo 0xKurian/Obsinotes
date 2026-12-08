@@ -13,6 +13,7 @@ import {
 } from "../types";
 import { sanitizeHotkeyMap } from "./HotkeyHelper";
 import { isValidVersionString } from "../changelog/VersionUtils";
+import { formatCssFontFamily } from "../text/FontRegistry";
 
 const PRESET_INK_TOOLS: ReadonlySet<ToolType> = new Set([
   "pen",
@@ -98,6 +99,8 @@ export interface NotePagesSettings {
   defaultLineColor: string;
   defaultLineSpacing: number;
   defaultPaperBackground: string;
+  defaultFontFamily: string;
+  customFontFamilies: string[];
   feedbackUrl: string;
   toolbarScale: number;
   toolbarMaxWidth: number | null;
@@ -133,6 +136,8 @@ export const DEFAULT_SETTINGS: NotePagesSettings = {
   defaultLineColor: "#94a3b8",
   defaultLineSpacing: 24,
   defaultPaperBackground: "#ffffff",
+  defaultFontFamily: "Inter, sans-serif",
+  customFontFamilies: [],
   feedbackUrl: "https://docs.google.com/forms/d/e/1FAIpQLSeP3GLlOFJzvoTfJ4lVFXmvIGDNLdk_NyyQ909papxkeJXL9g/viewform",
   toolbarScale: 1.0,
   toolbarMaxWidth: null,
@@ -239,6 +244,33 @@ export function sanitizeSettings(raw: unknown): NotePagesSettings {
     typeof input.showWhatsNewOnUpdate === "boolean"
       ? input.showWhatsNewOnUpdate
       : DEFAULT_SETTINGS.showWhatsNewOnUpdate;
+
+  merged.defaultFontFamily =
+    typeof input.defaultFontFamily === "string" && input.defaultFontFamily.trim().length > 0
+      ? formatCssFontFamily(input.defaultFontFamily)
+      : DEFAULT_SETTINGS.defaultFontFamily;
+
+  if (Array.isArray(input.customFontFamilies)) {
+    const seen = new Set<string>();
+    const cleanList: string[] = [];
+    for (const entry of input.customFontFamilies) {
+      if (typeof entry !== "string") {
+        continue;
+      }
+      const clean = entry.trim().replace(/^["']|["']$/g, "").trim();
+      if (!clean) {
+        continue;
+      }
+      const key = clean.toLowerCase();
+      if (!seen.has(key) && cleanList.length < 30) {
+        seen.add(key);
+        cleanList.push(clean);
+      }
+    }
+    merged.customFontFamilies = cleanList;
+  } else {
+    merged.customFontFamilies = [];
+  }
 
   return merged;
 }

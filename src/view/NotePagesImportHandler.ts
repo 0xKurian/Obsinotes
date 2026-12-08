@@ -17,6 +17,7 @@ import {
   NotebookDocument
 } from "../types";
 import { PageManager } from "../model/PageManager";
+import { getNextPageZIndex } from "../model/LayerOrder";
 import { PdfBackgroundManager, sortSvgFilesByPageNumber } from "../pdf/PdfBackgroundManager";
 import { HistoryManager } from "../history/HistoryManager";
 
@@ -98,6 +99,7 @@ export class NotePagesImportHandler {
                 fittedDims.width,
                 fittedDims.height
               );
+              imgObj.zIndex = getNextPageZIndex(targetPage);
               this.delegate.getHistoryManager().execute(
                 new AddImageCommand(targetPage, imgObj, () => {
                   this.delegate.handleMutation(targetPage);
@@ -141,6 +143,7 @@ export class NotePagesImportHandler {
             fittedDims.width,
             fittedDims.height
           );
+          imgObj.zIndex = getNextPageZIndex(targetPage);
           this.delegate.getHistoryManager().execute(
             new AddImageCommand(targetPage, imgObj, () => {
               this.delegate.handleMutation(targetPage);

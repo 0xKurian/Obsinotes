@@ -9,6 +9,7 @@ import {
 } from "../types";
 import { EraserEngine } from "../ink/EraserEngine";
 import { PageSpatialIndex } from "../geometry/PageSpatialIndex";
+import { getElementEffectiveZ } from "../model/LayerOrder";
 
 export class SelectionEngine {
   static pointInPolygon(
@@ -215,6 +216,111 @@ export class SelectionEngine {
     const candidateShapes = spatialIndex ? spatialIndex.queryShapes(queryBox) : shapes;
     const candidateTexts = spatialIndex ? spatialIndex.queryTexts(queryBox) : texts;
     const candidateImages = spatialIndex ? spatialIndex.queryImages(queryBox) : images;
+
+    const hasExplicitZ =
+      strokes.some((s) => typeof s.zIndex === "number" && Number.isFinite(s.zIndex)) ||
+      shapes.some((sh) => typeof sh.zIndex === "number" && Number.isFinite(sh.zIndex)) ||
+      texts.some((t) => typeof t.zIndex === "number" && Number.isFinite(t.zIndex)) ||
+      images.some((img) => typeof img.zIndex === "number" && Number.isFinite(img.zIndex));
+
+    if (hasExplicitZ) {
+      type HitCandidate = {
+        effectiveZ: number;
+        kindRank: number;
+        arrayIndex: number;
+        result: { stroke?: StrokeObject; shape?: ShapeObject; text?: TextObject; image?: ImageObject };
+      };
+      const hits: HitCandidate[] = [];
+      let interiorFallbackShape: HitCandidate | null = null;
+
+      for (let i = 0; i < candidateStrokes.length; i++) {
+        const s = candidateStrokes[i];
+        if (EraserEngine.hitTestStroke(s, x, y, tolerance)) {
+          hits.push({
+            effectiveZ: getElementEffectiveZ(s.zIndex, "stroke", i),
+            kindRank: 1,
+            arrayIndex: i,
+            result: { stroke: s }
+          });
+        }
+      }
+
+      for (let i = 0; i < candidateShapes.length; i++) {
+        const sh = candidateShapes[i];
+        const b = sh.bounds;
+        const inBox =
+          x >= b.minX - tolerance &&
+          x <= b.maxX + tolerance &&
+          y >= b.minY - tolerance &&
+          y <= b.maxY + tolerance;
+        const isFilled = Boolean(sh.fillColor) && sh.type !== "line" && sh.type !== "arrow";
+        const effectiveZ = getElementEffectiveZ(sh.zIndex, "shape", i);
+
+        if (EraserEngine.hitTestShape(sh, x, y, tolerance) || (isFilled && inBox)) {
+          hits.push({
+            effectiveZ,
+            kindRank: 0,
+            arrayIndex: i,
+            result: { shape: sh }
+          });
+        } else if (inBox && sh.type !== "line" && sh.type !== "arrow") {
+          if (!interiorFallbackShape || effectiveZ > interiorFallbackShape.effectiveZ) {
+            interiorFallbackShape = {
+              effectiveZ,
+              kindRank: 0,
+              arrayIndex: i,
+              result: { shape: sh }
+            };
+          }
+        }
+      }
+
+      for (let i = 0; i < candidateTexts.length; i++) {
+        const t = candidateTexts[i];
+        const w = t.width || 100;
+        const h = t.height || 30;
+        if (x >= t.x - tolerance && x <= t.x + w + tolerance && y >= t.y - tolerance && y <= t.y + h + tolerance) {
+          hits.push({
+            effectiveZ: getElementEffectiveZ(t.zIndex, "text", i),
+            kindRank: 3,
+            arrayIndex: i,
+            result: { text: t }
+          });
+        }
+      }
+
+      for (let i = 0; i < candidateImages.length; i++) {
+        const img = candidateImages[i];
+        if (
+          x >= img.x - tolerance &&
+          x <= img.x + img.width + tolerance &&
+          y >= img.y - tolerance &&
+          y <= img.y + img.height + tolerance
+        ) {
+          hits.push({
+            effectiveZ: getElementEffectiveZ(img.zIndex, "image", i),
+            kindRank: 2,
+            arrayIndex: i,
+            result: { image: img }
+          });
+        }
+      }
+
+      if (hits.length > 0) {
+        hits.sort((a, b) => {
+          if (b.effectiveZ !== a.effectiveZ) {
+            return b.effectiveZ - a.effectiveZ;
+          }
+          if (b.kindRank !== a.kindRank) {
+            return b.kindRank - a.kindRank;
+          }
+          return b.arrayIndex - a.arrayIndex;
+        });
+        return hits[0].result;
+      }
+
+      return interiorFallbackShape ? interiorFallbackShape.result : null;
+    }
 
     for (let i = candidateStrokes.length - 1; i >= 0; i--) {
       const s = candidateStrokes[i];

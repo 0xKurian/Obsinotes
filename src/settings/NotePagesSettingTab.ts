@@ -23,6 +23,12 @@ import {
   resolveHotkeyBinding
 } from "./HotkeyHelper";
 import {
+  formatCssFontFamily,
+  getAvailableFontOptions,
+  parseCustomFontList,
+  querySystemFonts
+} from "../text/FontRegistry";
+import {
   DefaultToolPreset,
   EraserMode,
   PageOrientation,
@@ -136,6 +142,29 @@ export class NotePagesSettingTab extends PluginSettingTab {
           name: "Default line spacing (pt)",
           desc: "Distance in points between ruled lines, grid cells, or dots (12 to 64).",
           control: { type: "number", key: "defaultLineSpacing", min: 12, max: 64 }
+        },
+        {
+          name: "Default text font",
+          desc: "Default font family applied to new text boxes and pasted text.",
+          control: {
+            type: "dropdown",
+            key: "defaultFontFamily",
+            options: Object.fromEntries(
+              getAvailableFontOptions(this.plugin.settings.customFontFamilies).map((opt) => [
+                opt.value,
+                opt.label
+              ])
+            )
+          }
+        },
+        {
+          name: "Custom font families",
+          desc: "Comma-separated font names to include in the font picker.",
+          control: {
+            type: "text",
+            key: "customFontFamiliesText",
+            placeholder: "e.g. Georgia"
+          }
         }
       ]
     };
@@ -372,11 +401,26 @@ export class NotePagesSettingTab extends PluginSettingTab {
 
   override getControlValue(key: string): unknown {
     const settings = this.plugin.settings as unknown as Record<string, unknown>;
+    if (key === "customFontFamiliesText") {
+      return (this.plugin.settings.customFontFamilies ?? []).join(", ");
+    }
     return settings[key];
   }
 
   override async setControlValue(key: string, value: unknown): Promise<void> {
     const settings = this.plugin.settings as unknown as Record<string, unknown>;
+    if (key === "customFontFamiliesText") {
+      const rawText = typeof value === "string" ? value : "";
+      this.plugin.settings.customFontFamilies = parseCustomFontList(rawText);
+      await this.plugin.saveSettings();
+      return;
+    }
+    if (key === "defaultFontFamily") {
+      const rawFont = typeof value === "string" ? value : "";
+      this.plugin.settings.defaultFontFamily = formatCssFontFamily(rawFont);
+      await this.plugin.saveSettings();
+      return;
+    }
     if (key === "autosaveIntervalMs") {
       const parsed = this.parseFiniteNumber(value);
       if (parsed !== null && parsed >= 300) {
@@ -764,6 +808,42 @@ export class NotePagesSettingTab extends PluginSettingTab {
           .setValue(String(this.plugin.settings.defaultLineSpacing))
           .onChange(async (value) => {
             await this.setControlValue("defaultLineSpacing", value);
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("Default text font")
+      .setDesc("Default font family applied to new text boxes and pasted text.")
+      .addDropdown((dropdown) => {
+        const populateOptions = (options: ReturnType<typeof getAvailableFontOptions>) => {
+          dropdown.selectEl.empty();
+          for (const opt of options) {
+            dropdown.addOption(opt.value, opt.label);
+          }
+          const currentVal = this.plugin.settings.defaultFontFamily || DEFAULT_SETTINGS.defaultFontFamily;
+          if (!options.some((opt) => opt.value === currentVal)) {
+            dropdown.addOption(currentVal, currentVal);
+          }
+          dropdown.setValue(currentVal);
+        };
+        populateOptions(getAvailableFontOptions(this.plugin.settings.customFontFamilies));
+        void querySystemFonts(this.plugin.settings.customFontFamilies).then((options) => {
+          populateOptions(options);
+        });
+        dropdown.onChange(async (value) => {
+          await this.setControlValue("defaultFontFamily", value);
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("Custom font families")
+      .setDesc("Comma-separated font names to include in the font picker.")
+      .addText((text) => {
+        text
+          .setPlaceholder("e.g. Georgia")
+          .setValue((this.plugin.settings.customFontFamilies ?? []).join(", "))
+          .onChange(async (value) => {
+            await this.setControlValue("customFontFamiliesText", value);
           });
       });
 

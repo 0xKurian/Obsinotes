@@ -2,6 +2,7 @@ import { PageData, ImageObject, StrokeObject, TextObject, PageDimensions } from 
 import { TemplateRenderer } from "../renderer/TemplateRenderer";
 import { ShapeRecognizer } from "../shape/ShapeRecognizer";
 import { StrokeGeometry } from "../ink/StrokeGeometry";
+import { getSortedPageElements, hasExplicitPageZIndex } from "../model/LayerOrder";
 
 export interface PngExportOptions {
   scale?: number;
@@ -47,6 +48,22 @@ export class PngExporter {
 
     if (options.includePdfBackground !== false && page.pdfSource?.svgPath) {
       await this.renderSvgBackgroundToCanvas(ctx, page.pdfSource.svgPath, page.dimensions, options.resourceResolver);
+    }
+
+    if (hasExplicitPageZIndex(page)) {
+      const sorted = getSortedPageElements(page);
+      for (const entry of sorted) {
+        if (entry.kind === "image") {
+          await this.renderImageToCanvas(ctx, entry.item, options.resourceResolver);
+        } else if (entry.kind === "shape") {
+          ShapeRecognizer.renderShape(ctx, entry.item);
+        } else if (entry.kind === "text") {
+          this.renderTextToCanvas(ctx, entry.item);
+        } else {
+          this.renderStrokeToCanvas(ctx, entry.item);
+        }
+      }
+      return canvas;
     }
 
     if (page.images && page.images.length > 0) {
