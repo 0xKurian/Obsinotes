@@ -48,6 +48,10 @@ export class NotePagesMinimap {
     this.delegate = delegate;
   }
 
+  getContainerEl(): HTMLElement | undefined {
+    return this.containerEl;
+  }
+
   build(parentEl: HTMLElement): void {
     this.containerEl = parentEl.createDiv({
       cls: "notepages-minimap-container is-hidden"

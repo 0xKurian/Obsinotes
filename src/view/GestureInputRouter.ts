@@ -36,6 +36,7 @@ export interface GestureInputDelegate {
   getEraserCursorEl(): HTMLElement | undefined;
   getPenCursorEl?(): HTMLElement | undefined;
   shouldShowPenCursor?(): boolean;
+  isPointOverFloatingUi?(clientX: number, clientY: number, target?: EventTarget | null): boolean;
   getFilePath(): string;
   getCurrentPageNumber(): number;
   getPageByNumber(pageNumber: number): PageData | undefined;
@@ -152,6 +153,7 @@ export class GestureInputRouter {
     this.touchTapCandidate = null;
     this.isTouchPinching = false;
     this.cancelActiveElementDrag();
+    this.delegate.setToolbarDrawingActive(false);
     this.recoveredEraserPointerId = null;
     this.stylusButtonState.reset();
     this.cleanupAllPageListeners();
@@ -586,6 +588,7 @@ export class GestureInputRouter {
       }
       this.cancelActiveElementDrag();
       this.finishPan();
+      this.delegate.setToolbarDrawingActive(false);
       this.touchPointers.clear();
       this.touchStartCoords.clear();
       this.isTouchPinching = false;
@@ -1149,6 +1152,7 @@ export class GestureInputRouter {
       if (textController.isEditing()) {
         textController.commitActiveEdit();
         if (inking.activeTool !== "text" && inking.activeTool !== "sticky") {
+          this.delegate.setToolbarDrawingActive(false);
           e.stopPropagation();
           return;
         }
@@ -1156,6 +1160,7 @@ export class GestureInputRouter {
 
       if (inking.activeTool === "text" || inking.activeTool === "sticky") {
         if (this.hasActiveElementDrag() || (e.pointerType === "mouse" && e.button !== 0)) {
+          this.delegate.setToolbarDrawingActive(false);
           return;
         }
         const isSticky = inking.activeTool === "sticky";
@@ -1187,6 +1192,7 @@ export class GestureInputRouter {
 
       if (inking.activeTool === "shape") {
         if (this.hasActiveElementDrag() || (e.pointerType === "mouse" && e.button !== 0)) {
+          this.delegate.setToolbarDrawingActive(false);
           return;
         }
         this.isDraggingShape = true;
@@ -1208,6 +1214,7 @@ export class GestureInputRouter {
 
       if (inking.activeTool === "connector") {
         if (this.hasActiveElementDrag() || (e.pointerType === "mouse" && e.button !== 0)) {
+          this.delegate.setToolbarDrawingActive(false);
           return;
         }
         this.isDraggingConnector = true;
@@ -2167,10 +2174,36 @@ export class GestureInputRouter {
     });
   }
 
+  private isOverFloatingUi(
+    clientX: number,
+    clientY: number,
+    toolbarWrapperEl?: HTMLElement,
+    target?: EventTarget | null
+  ): boolean {
+    if (this.delegate.isPointOverFloatingUi) {
+      return this.delegate.isPointOverFloatingUi(clientX, clientY, target);
+    }
+    if (toolbarWrapperEl && toolbarWrapperEl.getBoundingClientRect) {
+      const tbRect = toolbarWrapperEl.getBoundingClientRect();
+      if (
+        tbRect.width > 0 &&
+        tbRect.height > 0 &&
+        clientX >= tbRect.left &&
+        clientX <= tbRect.right &&
+        clientY >= tbRect.top &&
+        clientY <= tbRect.bottom
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private getRelativeOverlayPoint(
     clientX: number,
     clientY: number,
-    toolbarWrapperEl?: HTMLElement
+    toolbarWrapperEl?: HTMLElement,
+    target?: EventTarget | null
   ): { x: number; y: number } | null {
     const rootContainerEl = this.delegate.getRootContainerEl();
     if (!rootContainerEl) {
@@ -2183,16 +2216,9 @@ export class GestureInputRouter {
     ) {
       return null;
     }
-    if (toolbarWrapperEl && toolbarWrapperEl.getBoundingClientRect) {
-      const tbRect = toolbarWrapperEl.getBoundingClientRect();
-      if (
-        clientX >= tbRect.left &&
-        clientX <= tbRect.right &&
-        clientY >= tbRect.top &&
-        clientY <= tbRect.bottom
-      ) {
-        return null;
-      }
+    const inking = this.delegate.getInkingController();
+    if (!inking.isCurrentlyDrawing() && this.isOverFloatingUi(clientX, clientY, toolbarWrapperEl, target)) {
+      return null;
     }
     return {
       x: rootRect ? clientX - rootRect.left : clientX,
@@ -2202,21 +2228,27 @@ export class GestureInputRouter {
 
   private updateHoverCursors(e: PointerEvent, toolbarWrapperEl?: HTMLElement): void {
     const inking = this.delegate.getInkingController();
+    if (!inking.isCurrentlyDrawing() && this.isOverFloatingUi(e.clientX, e.clientY, toolbarWrapperEl, e.target)) {
+      this.hideEraserCursor();
+      this.hidePenCursor();
+      return;
+    }
     const isEraser = inking.activeTool === "eraser" || this.stylusButtonState.temporaryEraserTool !== null;
     if (isEraser) {
       this.hidePenCursor();
-      this.updateEraserCursorPosition(e.clientX, e.clientY, toolbarWrapperEl);
+      this.updateEraserCursorPosition(e.clientX, e.clientY, toolbarWrapperEl, e.target);
       return;
     }
     this.hideEraserCursor();
-    this.updatePenCursorPosition(e.clientX, e.clientY, e.pointerType, toolbarWrapperEl);
+    this.updatePenCursorPosition(e.clientX, e.clientY, e.pointerType, toolbarWrapperEl, e.target);
   }
 
   updatePenCursorPosition(
     clientX: number,
     clientY: number,
     pointerType: string,
-    toolbarWrapperEl?: HTMLElement
+    toolbarWrapperEl?: HTMLElement,
+    target?: EventTarget | null
   ): void {
     const penCursorEl = this.delegate.getPenCursorEl?.();
     if (!penCursorEl) {
@@ -2239,7 +2271,7 @@ export class GestureInputRouter {
       return;
     }
 
-    const pos = this.getRelativeOverlayPoint(clientX, clientY, toolbarWrapperEl);
+    const pos = this.getRelativeOverlayPoint(clientX, clientY, toolbarWrapperEl, target);
     if (!pos) {
       penCursorEl.addClass("is-hidden");
       return;
@@ -2269,7 +2301,12 @@ export class GestureInputRouter {
     }
   }
 
-  updateEraserCursorPosition(clientX: number, clientY: number, toolbarWrapperEl?: HTMLElement): void {
+  updateEraserCursorPosition(
+    clientX: number,
+    clientY: number,
+    toolbarWrapperEl?: HTMLElement,
+    target?: EventTarget | null
+  ): void {
     const eraserCursorEl = this.delegate.getEraserCursorEl();
     if (!eraserCursorEl) {
       return;
@@ -2281,7 +2318,7 @@ export class GestureInputRouter {
       return;
     }
 
-    const pos = this.getRelativeOverlayPoint(clientX, clientY, toolbarWrapperEl);
+    const pos = this.getRelativeOverlayPoint(clientX, clientY, toolbarWrapperEl, target);
     if (!pos) {
       eraserCursorEl.addClass("is-hidden");
       return;
@@ -2315,6 +2352,9 @@ export class GestureInputRouter {
       this.isDraggingTextRect ||
       this.isDraggingShape ||
       this.isDraggingConnector;
+    if (!isActivelyInteracting && this.isOverFloatingUi(e.clientX, e.clientY, toolbarWrapperEl, e.target)) {
+      return;
+    }
     const nextTool = this.stylusButtonState.handleHoverMove(
       e,
       stylusAction,
@@ -2324,7 +2364,7 @@ export class GestureInputRouter {
     if (nextTool !== null) {
       this.applyStylusToolTransition(nextTool, stylusAction === "toggle");
       if (nextTool === "eraser") {
-        this.updateEraserCursorPosition(e.clientX, e.clientY, toolbarWrapperEl);
+        this.updateEraserCursorPosition(e.clientX, e.clientY, toolbarWrapperEl, e.target);
       }
     }
   }

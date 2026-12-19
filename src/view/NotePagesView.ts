@@ -703,6 +703,7 @@ export class NotePagesView
       getEraserCursorEl: () => this.eraserCursorEl,
       getPenCursorEl: () => this.penCursorEl,
       shouldShowPenCursor: () => this.plugin.settings.showPenHoverCursor !== false,
+      isPointOverFloatingUi: (clientX, clientY, target) => this.isPointOverFloatingUi(clientX, clientY, target),
       getFilePath: () => this.file?.path || "",
       getCurrentPageNumber: () => this.currentPageNumber,
       getPageByNumber: (pageNumber) => this.pageManager?.getPageByNumber(pageNumber),
@@ -2770,6 +2771,51 @@ export class NotePagesView
       }
     }
     this.requestSave();
+  }
+
+  private isPointOverFloatingUi(clientX: number, clientY: number, target?: EventTarget | null): boolean {
+    if (target instanceof Element) {
+      if (
+        target.closest(
+          ".notepages-floating-dock, .notepages-subtoolbar-float, .notepages-page-popover, .notepages-toolbar-popover, .notepages-minimap-container, .notepages-sidebar, .notepages-status-area, .notepages-ruler-overlay"
+        )
+      ) {
+        return true;
+      }
+      if (this.scrollerEl && !this.scrollerEl.contains(target)) {
+        return true;
+      }
+    }
+
+    const candidates: Array<HTMLElement | undefined> = [
+      this.toolbar?.toolbarEl,
+      this.toolbar?.subToolbarEl,
+      this.toolbar?.pagePopoverEl,
+      this.toolbar?.toolbarPopoverEl,
+      this.minimap?.getContainerEl(),
+      this.sidebar?.sidebarEl,
+      this.statusAreaEl
+    ];
+
+    for (const el of candidates) {
+      if (!el || el.hasClass("is-hidden") || el.hasClass("is-collapsed")) {
+        continue;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        continue;
+      }
+      if (
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   private blurFocusedToolbarControl(): void {

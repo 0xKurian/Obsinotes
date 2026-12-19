@@ -964,6 +964,9 @@
 }
 
 .notepages-scroller {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
   flex: 1;
   overflow: auto;
   display: flex;
@@ -1071,6 +1074,8 @@ body .notepages-view-container .notepages-scroller.is-panning {
 
 .notepages-page-frame {
   position: relative;
+  z-index: 0;
+  isolation: isolate;
   background-color: #ffffff;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.08);
   border-radius: 2px;

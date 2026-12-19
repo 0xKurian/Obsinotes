@@ -7,6 +7,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.0.19",
+    date: "2026-12-19",
+    highlights: [
+      "Isolated page and scroller CSS stacking contexts so the floating toolbar, sub-toolbar, popovers, minimap, and ruler always stay interactive above pages at every zoom level."
+    ],
+    fixes: [
+      "Fixed toolbar buttons being blocked by the page active canvas layer (z-index: 100000) when a page scrolled beneath the toolbar.",
+      "Fixed eraser and pen hover cursors drawing on top of the toolbar and floating UI controls, and prevented stray stylus hover tool transitions over the toolbar.",
+      "Fixed toolbar drawing-active dimming state cleanup on early pointerdown returns, blur, and router resetState."
+    ]
+  },
+  {
     version: "2.0.18",
     date: "2026-12-08",
     highlights: [
